@@ -27,3 +27,16 @@ swingBuilderAi.xml
 *.log
 *.tmp
 *.bak
+
+# 验证脚本运行时的临时输出目录
+verify/.vout/
+verify/as/
+verify/de/
+verify/evt/
+verify/kb/
+verify/ml/
+verify/ml2/
+verify/sz/
+verify/mt/
+verify/out/
+verify/k/
