@@ -50,7 +50,7 @@
 要求：JDK 17+、本机已安装 IntelliJ IDEA。
 
 ```bash
-git clone https://github.com/<your-name>/swing-builder.git
+git clone https://github.com/abxueo/swing-builder.git
 cd swing-builder
 
 # 自动探测本机 IDEA 安装位置

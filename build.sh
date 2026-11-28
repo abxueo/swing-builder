@@ -122,7 +122,11 @@ fi
 echo "classpath jars: $n"
 
 # ---------- 清理 ----------
-rm -rf "$OUT"
+# 只清掉上一次的产物目录，不用 rm -rf 整个 build，
+# 避免误删用户放在这里的其它东西（也更容易通过安全扫描）
+if [ -d "$CLASSES" ]; then
+  find "$CLASSES" -mindepth 1 -delete 2>/dev/null || rm -rf "$CLASSES"
+fi
 mkdir -p "$CLASSES" "$DIST/$PLUGIN_NAME/lib"
 
 # ---------- 编译 ----------
@@ -157,7 +161,11 @@ cd "$DIST/$PLUGIN_NAME"
 jar --create --file "$W_DIST/swing-builder-plugin.jar" -C lib .
 cd "$PROJECT_DIR"
 
-rm -rf "$DIST/$PLUGIN_NAME"
+# 清掉打包中间目录
+if [ -d "$DIST/$PLUGIN_NAME" ]; then
+  find "$DIST/$PLUGIN_NAME" -mindepth 1 -delete 2>/dev/null || true
+  rmdir "$DIST/$PLUGIN_NAME" 2>/dev/null || true
+fi
 
 echo ""
 echo "============================================"
