@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<idea-plugin>
+    <id>com.swingbuilder.designer</id>
+    <name>Swing Builder</name>
+    <vendor url="https://github.com/">Swing Builder contributors</vendor>
+
+    <description><![CDATA[
+    <b>Swing Builder — 可视化 Swing 窗体设计器</b>
+    <br/>
+    支持自定义拖拽、null（绝对）布局、全部 Swing 控件，拖拽操作实时生成 Java 源码。
+    <ul>
+        <li>自定义拖拽：悬空幽灵图跟随光标，落点精确到像素</li>
+        <li>null 布局：绝对坐标 + 网格吸附 + 8 向手柄缩放</li>
+        <li>真实布局预览：7 种布局按真实 LayoutManager 计算位置</li>
+        <li>38 种控件：基础 / 文本 / 选择 / 数据展示 / 容器 / 菜单 / 窗口</li>
+        <li>拖上去即在 .java 文件内生成对应字段、构造、属性与 add 代码</li>
+        <li>新建窗体自动生成可直接运行的完整框架（main + 构造 + initComponents）</li>
+        <li>事件代码生成，键盘事件可绑定单个或多个按键</li>
+        <li>AI 辅助（可选，需自行配置接口）：自然语言生成实现、@控件联动、全文件检测</li>
+    </ul>
+    ]]></description>
+
+    <!--
+      最低支持 2022.3 (build 223) —— 该版本起 JBR 为 17，与本插件字节码基线一致。
+      不设 upper bound：后续 IDEA 版本可继续使用，避免每次大版本升级都要重发插件。
+    -->
+    <idea-version since-build="223"/>
+
+    <!--
+      核心功能只依赖 platform，不硬依赖 Java 模块。
+      Java 支持仅用于"新建时自动填包名"这一项锦上添花的能力，
+      因此声明为可选依赖：在 PyCharm / WebStorm 等无 Java 支持的 IDE 中
+      插件照常安装并工作，只是包名需要手动填写。
+    -->
+    <depends>com.intellij.modules.platform</depends>
+    <depends optional="true">com.intellij.modules.java</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="Swing Builder"
+                    anchor="right"
+                    icon="/icons/toolwindow.svg"
+                    factoryClass="com.swingbuilder.ide.DesignerToolWindowFactory"/>
+
+        <notificationGroup id="SwingBuilder.Notification"
+                           displayType="BALLOON"
+                           isLogByDefault="true"/>
+
+        <applicationService serviceImplementation="com.swingbuilder.ai.AiSettings"/>
+        <applicationConfigurable parentId="tools"
+                                 id="com.swingbuilder.ai.settings"
+                                 displayName="Swing Builder AI"
+                                 instance="com.swingbuilder.ai.AiConfigurable"/>
+    </extensions>
+
+    <actions>
+        <action id="SwingBuilder.NewForm"
+                class="com.swingbuilder.ide.NewFormAction"
+                text="Swing 窗体"
+                description="用 Swing Builder 创建一个可视化 Swing 窗体">
+            <add-to-group group-id="NewGroup" anchor="first"/>
+        </action>
+
+        <!--
+          主菜单栏里的 AI 入口。放在 Tools 菜单（与常见 IDE 的
+          "工具/AI" 位置一致），也顺带挂到主工具栏便于随时点。
+          AiMenuAction 会激活工具窗口并切到 "AI" 页。
+        -->
+        <action id="SwingBuilder.AiMenu"
+                class="com.swingbuilder.ide.AiMenuAction"
+                text="Swing Builder AI"
+                description="打开 AI 面板，用自然语言生成事件代码">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+    </actions>
+</idea-plugin>
