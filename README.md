@@ -153,6 +153,13 @@ src/main/java/com/swingbuilder/
 
 ---
 
+## 更新记录
+
+每次版本变动的详细说明都记录在 [CHANGELOG.md](CHANGELOG.md)，
+GitHub 的 [Releases](../../releases) 页面同步对应的版本说明。
+
+当前版本：**1.3.6**
+
 ## 贡献
 
 欢迎提 Issue 和 PR。

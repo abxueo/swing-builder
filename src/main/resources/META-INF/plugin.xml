@@ -2,7 +2,8 @@
 <idea-plugin>
     <id>com.swingbuilder.designer</id>
     <name>Swing Builder</name>
-    <vendor url="https://github.com/">Swing Builder contributors</vendor>
+    <version>1.3.6</version>
+    <vendor url="https://github.com/abxueo/swing-builder">Swing Builder contributors</vendor>
 
     <description><![CDATA[
     <b>Swing Builder — 可视化 Swing 窗体设计器</b>
