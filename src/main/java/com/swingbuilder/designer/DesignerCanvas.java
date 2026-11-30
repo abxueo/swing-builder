@@ -631,6 +631,10 @@ public class DesignerCanvas extends JPanel {
         if (!snapEnabled) {
             applyAlignSnap(parent, 4);
         }
+        // 坐标变了就必须让缓存失效，否则 repaint 时画的还是旧位置，
+        // 表现为"拖动时控件不跟手、松手才跳到位"。
+        // 拖动是高频操作，不能靠别处的失效来兜底。
+        invalidateLayoutCache();
         repaint();
     }
 
@@ -783,6 +787,8 @@ public class DesignerCanvas extends JPanel {
         selected.y = ly;
         selected.w = lw;
         selected.h = lh;
+        // 尺寸与位置都变了，缓存同样要失效（缩放也要跟手）
+        invalidateLayoutCache();
         repaint();
     }
 

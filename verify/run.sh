@@ -54,7 +54,7 @@ TESTS=(
   LogicTest SerializeTest LayoutTest EventTest PropSyncTest NumericTest
   SizeSyncTest SizeRebuildTest DeleteEventTest KeyBindTest
   JsonTest MethodLocTest PromptTest AssistantTest
-  MultiTargetTest MultiMentionTest ReviewTest NoRepeatTest StyleTest TextStyleTest ItemsTest LayoutCacheTest
+  MultiTargetTest MultiMentionTest ReviewTest NoRepeatTest StyleTest TextStyleTest ItemsTest LayoutCacheTest DragFollowTest
 )
 
 echo ""
