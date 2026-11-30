@@ -98,7 +98,9 @@ NOTES_FILE="build/release-notes.md"
     echo "# ${TITLE}"
     echo ""
   fi
-  printf '%s\n' "$NOTES" | sed '/^[[:space:]]*$/d' | head -200
+  # 保留空行：Markdown 的段落和表格依赖空行分隔，
+  # 之前把它们删掉会导致渲染错乱
+  printf '%s\n' "$NOTES" | head -200
 } > "$NOTES_FILE"
 echo "== Release 说明已生成: ${NOTES_FILE} =="
 
