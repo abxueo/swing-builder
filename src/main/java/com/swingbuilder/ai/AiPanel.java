@@ -15,6 +15,7 @@ import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JTabbedPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
@@ -886,18 +887,46 @@ public class AiPanel extends JPanel {
     /**
      * 把属性面板和 AI 面板合成一列，中间可拖动分隔。
      */
-    public static JComponent wrapWithProperties(JComponent propTitle,
-                                                JComponent propertyPanel,
+    /**
+     * 把右侧栏组装成标签页：属性 | 字体 | AI。
+     * <p>
+     * 演进过程：
+     * <ol>
+     *   <li>起初是上下排列（AI 在属性下方）——属性内容一长，
+     *       下半部分就把底部的「文字样式」挤出可视区。</li>
+     *   <li>然后改成左右并排——不再互相挤压，但两块都要横向空间，
+     *       在窄屏上都很挤。</li>
+     *   <li>现在改成标签页：三者共占同一块区域，点谁显示谁，
+     *       每页都能独占整个纵向空间。</li>
+     * </ol>
+     *
+     * @param propsPage  「属性」页内容
+     * @param textPage   「字体」页内容
+     * @param aiPanel    AI 面板
+     */
+    public static JComponent wrapWithProperties(JComponent propsPage,
+                                                JComponent textPage,
                                                 AiPanel aiPanel) {
-        JPanel top = new JPanel(new BorderLayout());
-        top.add(propTitle, BorderLayout.NORTH);
-        top.add(propertyPanel, BorderLayout.CENTER);
+        JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP);
+        tabs.setBorder(null);
+        tabs.setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT);
 
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, top, aiPanel);
-        split.setResizeWeight(0.55);
-        split.setDividerSize(6);
-        split.setBorder(null);
-        split.setContinuousLayout(true);
-        return split;
+        tabs.addTab("属性", wrapScroll(propsPage));
+        tabs.addTab("字体", wrapScroll(textPage));
+        tabs.addTab("AI", aiPanel);
+
+        // 标签栏字号调小一点，三个标签才排得下
+        tabs.setFont(tabs.getFont().deriveFont(java.awt.Font.PLAIN, 11.5f));
+        return tabs;
+    }
+
+    /** 给页面套一个无边框滚动容器 */
+    private static JComponent wrapScroll(JComponent page) {
+        javax.swing.JScrollPane sp = new javax.swing.JScrollPane(page);
+        sp.setBorder(null);
+        sp.getVerticalScrollBar().setUnitIncrement(16);
+        sp.setHorizontalScrollBarPolicy(
+                javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        return sp;
     }
 }

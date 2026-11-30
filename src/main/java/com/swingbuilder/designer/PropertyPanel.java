@@ -52,6 +52,17 @@ public class PropertyPanel extends JPanel {
 
     private final DesignerCanvas canvas;
     private final JPanel body = new JPanel(new GridBagLayout());
+    /**
+     * 文字样式独立页的容器。
+     * <p>
+     * 与 body 分开是因为「属性」和「字体」现在是两个标签页，
+     * 各自有独立的行号计数与滚动条。
+     */
+    private final JPanel textBody = new JPanel(new GridBagLayout());
+    /** 当前 addRow/addSection 写入的目标容器 */
+    private JPanel target = null;
+    /** 当前目标容器的行号 */
+    private int targetRow = 0;
 
     private JTextField nameField;
     private JTextField textField;
@@ -68,6 +79,8 @@ public class PropertyPanel extends JPanel {
     private JComboBox<com.swingbuilder.model.UiStyle> styleCombo;
     /** 样式说明文字 */
     private javax.swing.JLabel styleHint;
+    /** 顶部固定的界面样式栏 */
+    private JComponent styleBar;
 
     // ---- 文字样式区控件
     private JComboBox<String> fontFamilyCombo;
@@ -89,6 +102,8 @@ public class PropertyPanel extends JPanel {
 
         body.setBackground(new Color(252, 252, 253));
         body.setBorder(new EmptyBorder(8, 10, 10, 10));
+        textBody.setBackground(new Color(252, 252, 253));
+        textBody.setBorder(new EmptyBorder(8, 10, 10, 10));
 
         JScrollPane sp = new JScrollPane(body);
         sp.setBorder(null);
@@ -117,7 +132,11 @@ public class PropertyPanel extends JPanel {
      *   <li>底部「重置」一键恢复全部默认</li>
      * </ul>
      */
-    private void buildTextStyleSection() {
+    private void buildTextStylePage() {
+        // 切到「字体」页的容器，行号独立计数
+        target = textBody;
+        targetRow = 0;
+
         addSection("文字样式");
 
         // ---- 字体
@@ -224,6 +243,10 @@ public class PropertyPanel extends JPanel {
         resetRow.setOpaque(false);
         resetRow.add(resetTextStyleButton, BorderLayout.EAST);
         addRow("", resetRow);
+
+        // 复位，后续再往属性页加内容时不会跑错地方
+        target = null;
+        targetRow = 0;
     }
 
     /** 造一个字形开关按钮（B / I） */
@@ -443,6 +466,7 @@ public class PropertyPanel extends JPanel {
         styleHint.setFont(styleHint.getFont().deriveFont(Font.PLAIN, 10f));
         styleHint.setForeground(new Color(120, 128, 140));
         bar.add(styleHint, BorderLayout.SOUTH);
+        styleBar = bar;
         return bar;
     }
 
@@ -599,7 +623,8 @@ public class PropertyPanel extends JPanel {
         addRow("布局管理器", layoutCombo);
         addHint(layoutHint);
 
-        buildTextStyleSection();
+        // 文字样式已拆成独立标签页，这里不再混在属性页里
+        buildTextStylePage();
 
         // 使用提示
         JLabel tip = new JLabel("<html><body style='width:180px'>"
@@ -643,54 +668,81 @@ public class PropertyPanel extends JPanel {
         return f;
     }
 
+    /** 目标容器：默认为「属性」页 */
+    private JPanel tgt() {
+        return target == null ? body : target;
+    }
+
     private void addSection(String title) {
+        JPanel t = tgt();
         JLabel l = new JLabel(title);
         l.setFont(l.getFont().deriveFont(Font.BOLD, 11.5f));
         l.setForeground(new Color(110, 118, 130));
-        l.setBorder(new EmptyBorder(row == 0 ? 0 : 14, 0, 6, 0));
+        l.setBorder(new EmptyBorder(targetRow == 0 ? 0 : 14, 0, 6, 0));
 
         GridBagConstraints gc = new GridBagConstraints();
         gc.gridx = 0;
-        gc.gridy = row++;
+        gc.gridy = targetRow++;
         gc.gridwidth = 2;
         gc.anchor = GridBagConstraints.WEST;
         gc.fill = GridBagConstraints.HORIZONTAL;
-        body.add(l, gc);
+        t.add(l, gc);
     }
 
     private void addRow(String label, JComponent comp) {
+        JPanel t = tgt();
         GridBagConstraints gc = new GridBagConstraints();
         gc.gridx = 0;
-        gc.gridy = row;
+        gc.gridy = targetRow;
         gc.anchor = GridBagConstraints.WEST;
         gc.insets = new Insets(2, 0, 2, 8);
         JLabel l = new JLabel(label);
         l.setFont(l.getFont().deriveFont(Font.PLAIN, 12f));
         l.setForeground(new Color(70, 78, 90));
         l.setPreferredSize(new Dimension(72, 24));
-        body.add(l, gc);
+        t.add(l, gc);
 
         gc = new GridBagConstraints();
         gc.gridx = 1;
-        gc.gridy = row++;
+        gc.gridy = targetRow++;
         gc.weightx = 1;
         gc.fill = GridBagConstraints.HORIZONTAL;
         gc.insets = new Insets(2, 0, 2, 0);
-        body.add(comp, gc);
+        t.add(comp, gc);
     }
 
     private void addHint(JComponent comp) {
+        JPanel t = tgt();
         GridBagConstraints gc = new GridBagConstraints();
         gc.gridx = 0;
-        gc.gridy = row++;
+        gc.gridy = targetRow++;
         gc.gridwidth = 2;
         gc.anchor = GridBagConstraints.WEST;
         gc.fill = GridBagConstraints.HORIZONTAL;
         gc.insets = new Insets(2, 0, 2, 0);
-        body.add(comp, gc);
+        t.add(comp, gc);
     }
 
     // ------------------------------------------------------------- 同步
+
+    /**
+     * 「属性」页：标识 / 位置尺寸 / 布局。
+     * <p>
+     * 顶部固定栏（界面样式下拉）不在这里，由外部统一放。
+     */
+    public JComponent propertiesPage() {
+        return body;
+    }
+
+    /** 「字体」页：控件文字样式 */
+    public JComponent textStylePage() {
+        return textBody;
+    }
+
+    /** 顶部固定栏（界面样式），由外部决定放在哪一层 */
+    public JComponent styleBarComponent() {
+        return styleBar;
+    }
 
     /** 选中项变化时刷新全部字段 */
     public void syncFromSelection() {

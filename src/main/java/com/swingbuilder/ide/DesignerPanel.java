@@ -108,21 +108,21 @@ public class DesignerPanel extends JPanel {
 
         // ---------- 右侧：属性
         JPanel right = new JPanel(new BorderLayout());
-        right.setPreferredSize(new Dimension(230, 0));
-        right.setMinimumSize(new Dimension(180, 0));
-        JLabel propTitle = new JLabel("属性");
-        propTitle.setFont(propTitle.getFont().deriveFont(Font.BOLD, 12f));
-        propTitle.setBorder(BorderFactory.createEmptyBorder(8, 10, 4, 10));
+        right.setPreferredSize(new Dimension(260, 0));
+        right.setMinimumSize(new Dimension(200, 0));
 
-        // 属性在上、AI 面板在下，中间可拖动
+        // 右侧：顶部固定「界面样式」栏 + 下方标签页（属性 / 字体 / AI）
         aiPanel = new com.swingbuilder.ai.AiPanel(new AiPanelHost(), aiSession);
+        right.add(propertyPanel.styleBarComponent(), BorderLayout.NORTH);
         right.add(com.swingbuilder.ai.AiPanel.wrapWithProperties(
-                propTitle, propertyPanel, aiPanel), BorderLayout.CENTER);
+                propertyPanel.propertiesPage(),
+                propertyPanel.textStylePage(),
+                aiPanel), BorderLayout.CENTER);
 
         JBSplitter s1 = new JBSplitter(false, 0.18f);
         s1.setFirstComponent(left);
         s1.setSecondComponent(center);
-        JBSplitter s2 = new JBSplitter(false, 0.80f);
+        JBSplitter s2 = new JBSplitter(false, 0.78f);
         s2.setFirstComponent(s1);
         s2.setSecondComponent(right);
         add(s2, BorderLayout.CENTER);
