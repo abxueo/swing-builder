@@ -237,6 +237,17 @@ class ContextActionsImpl implements ContextMenuBuilder.Actions {
     }
 
     @Override
+    public void editItems(WidgetNode node) {
+        if (node == null || !WidgetNode.supportsItems(node.type)) {
+            return;
+        }
+        if (ItemEditorDialog.edit(canvas, node)) {
+            changed();
+            canvas.repaint();
+        }
+    }
+
+    @Override
     public void rename(WidgetNode node) {
         if (node == null || node == model().root) {
             return;

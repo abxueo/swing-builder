@@ -33,6 +33,9 @@ public class ContextMenuBuilder {
 
         void rename(WidgetNode node);
 
+        /** 编辑下拉框/列表/表格等控件的选项内容 */
+        void editItems(WidgetNode node);
+
         void moveToFront(WidgetNode node);
 
         void moveToBack(WidgetNode node);
@@ -106,6 +109,12 @@ public class ContextMenuBuilder {
         JMenuItem rename = item("重命名…", null, () -> actions.rename(node));
         rename.setEnabled(!isRoot);
         menu.add(rename);
+
+        // 只有需要预置内容的控件才显示（下拉框/列表/表格等）
+        if (WidgetNode.supportsItems(node.type)) {
+            String label = "JTable".equals(node.type) ? "设置列名…" : "设置内容…";
+            menu.add(item(label, null, () -> actions.editItems(node)));
+        }
 
         menu.addSeparator();
 

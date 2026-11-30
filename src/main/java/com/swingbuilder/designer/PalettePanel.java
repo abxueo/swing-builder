@@ -143,7 +143,17 @@ public class PalettePanel extends JPanel {
                         // 先结束拖拽状态再落点，保证画布拿到干净的上下文
                         DragContext.end();
                         if (canvas != null) {
-                            canvas.dropWidget(spec, screen);
+                            com.swingbuilder.model.WidgetNode node =
+                                    canvas.dropWidget(spec, screen);
+                            // 需要预置内容的控件：拖出来就弹框让用户填，
+                            // 否则生成的是个空下拉框/空列表，还得手改代码
+                            if (node != null && com.swingbuilder.model.WidgetNode
+                                    .supportsItems(spec.type)) {
+                                com.swingbuilder.ide.ItemEditorDialog
+                                        .edit(canvas, node);
+                                canvas.notifyModelChanged();
+                                canvas.repaint();
+                            }
                         }
                     }
                     dragging = false;

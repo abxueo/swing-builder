@@ -224,8 +224,9 @@ public class DesignerCanvas extends JPanel {
         if (pr == null) {
             return;
         }
-        layoutCache = null;
-        layoutCacheOwner = null;
+        // 这里不能清 layoutCache：每层递归都清一次等于让缓存永远失效，
+        // 每次重绘都要把所有容器的布局重算一遍，控件一多就卡。
+        // 失效统一由 invalidateLayoutCache() 负责。
         java.util.Map<WidgetNode, Rectangle> kids = LayoutSimulator.computeChildren(parent);
         for (WidgetNode c : parent.children) {
             Rectangle local = kids.get(c);
@@ -1014,6 +1015,9 @@ public class DesignerCanvas extends JPanel {
         if (model != null) {
             model.dirty = true;
         }
+        // 模型变了，坐标缓存必然失效。
+        // 统一在这里清，避免漏掉某些改动路径后画到旧位置。
+        invalidateLayoutCache();
         if (onChange != null) {
             onChange.run();
         }
@@ -1043,8 +1047,11 @@ public class DesignerCanvas extends JPanel {
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
                 RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 
-        // 绘制前重建坐标缓存，保证布局管理器算出的位置是最新的
-        rebuildAbsCache();
+        // 坐标缓存只在失效时重建：拖动时每帧重绘，
+        // 每次都全量重算是卡顿的主因
+        if (absCache == null) {
+            rebuildAbsCache();
+        }
 
         Rectangle rootRect = absRect(model.root);
 
@@ -1177,6 +1184,15 @@ public class DesignerCanvas extends JPanel {
         paintWidgetChrome(g2, node, r);
 
         String text = node.text;
+
+        // 下拉框/列表没有 text，用第一个选项当预览，避免看起来是空的
+        if ((text == null || text.isEmpty())
+                && node.items != null && !node.items.isEmpty()) {
+            text = node.items.get(0);
+            if (node.items.size() > 1) {
+                text = text + "  (共 " + node.items.size() + " 项)";
+            }
+        }
         if (text != null && !text.isEmpty()) {
             // 文字样式：字体/字号/粗斜体/颜色/对齐，未配置时用默认
             com.swingbuilder.model.TextStyle ts = node.textStyle;

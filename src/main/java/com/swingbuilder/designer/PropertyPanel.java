@@ -244,6 +244,9 @@ public class PropertyPanel extends JPanel {
         resetRow.add(resetTextStyleButton, BorderLayout.EAST);
         addRow("", resetRow);
 
+        // 字体页同样需要底部填充
+        addFiller();
+
         // 复位，后续再往属性页加内容时不会跑错地方
         target = null;
         targetRow = 0;
@@ -557,8 +560,6 @@ public class PropertyPanel extends JPanel {
         }
     }
 
-    private int row = 0;
-
     private void buildRows() {
         nameField = new JTextField();
         nameField.getDocument().addDocumentListener(new DocumentListener() {
@@ -636,14 +637,25 @@ public class PropertyPanel extends JPanel {
         tip.setForeground(new Color(150, 158, 170));
         addHint(tip);
 
-        // 底部填充
+        // 底部填充：把剩余竖直空间吃掉，内容才不会被拉伸
+        addFiller();
+    }
+
+    /**
+     * 在当前目标容器的末尾放一个可拉伸的透明面板。
+     * <p>
+     * 没有它的话，GridBagLayout 会把最后一行拉满整个高度，
+     * 表现为控件之间出现奇怪的间距。
+     */
+    private void addFiller() {
         GridBagConstraints gc = new GridBagConstraints();
         gc.gridx = 0;
-        gc.gridy = row++;
+        // 用 targetRow 而不是别的计数器，否则会放到错误的行上
+        gc.gridy = targetRow++;
         gc.gridwidth = 2;
         gc.weighty = 1;
         gc.fill = GridBagConstraints.BOTH;
-        body.add(new JPanel() {
+        tgt().add(new JPanel() {
             private static final long serialVersionUID = 1L;
 
             {

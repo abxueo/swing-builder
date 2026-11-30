@@ -37,6 +37,8 @@ verify/e2e/
 verify/tstmp/
 verify/.t/
 verify/tc*/
+verify/itmp/
+verify/.i/
 verify/as/
 verify/de/
 verify/evt/

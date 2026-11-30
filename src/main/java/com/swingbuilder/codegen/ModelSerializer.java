@@ -128,7 +128,9 @@ public final class ModelSerializer {
                 .append(n.textStyle.bold ? '1' : '0').append('|')
                 .append(n.textStyle.italic ? '1' : '0').append('|')
                 .append(n.textStyle.colorRgb).append('|')
-                .append(enc(nz(n.textStyle.align))).append('\n');
+                .append(enc(nz(n.textStyle.align))).append('|')
+                // ---- v4 新增：选项内容（用 \u0001 分隔，避免条目里含逗号）
+                .append(enc(joinItems(n.items))).append('\n');
         for (WidgetNode c : n.children) {
             emit(c, depth + 1, sb);
         }
@@ -234,6 +236,17 @@ public final class ModelSerializer {
                     n.textStyle.colorRgb = parseInt(p[25], -1);
                     n.textStyle.align = dec(p[26]);
                 }
+                // 第 28 段：选项内容（v4 新增）
+                if (p.length >= 28) {
+                    String itemsRaw = dec(p[27]);
+                    if (!itemsRaw.isEmpty()) {
+                        for (String it : itemsRaw.split("\u0001", -1)) {
+                            if (!it.isEmpty()) {
+                                n.items.add(it);
+                            }
+                        }
+                    }
+                }
             }
 
             if (depth == 0 && m.root == null) {
@@ -287,6 +300,14 @@ public final class ModelSerializer {
     }
 
     /** Base64 编码，避免文本中的特殊字符破坏行结构 */
+    /** 选项列表用 \u0001 连接，因为条目本身可能含逗号、竖线 */
+    private static String joinItems(java.util.List<String> items) {
+        if (items == null || items.isEmpty()) {
+            return "";
+        }
+        return String.join("\u0001", items);
+    }
+
     private static String enc(String s) {
         if (s == null || s.isEmpty()) {
             return "";

@@ -715,6 +715,32 @@ public class CodeGenerator {
     // ------------------------------------------------------------------ 工具
 
     private String instantiation(WidgetNode n) {
+        // 有选项内容时直接构造出带条目的实例，比再补 addItem 更简洁
+        if (n.items != null && !n.items.isEmpty()) {
+            if ("JComboBox".equals(n.type)) {
+                return "new JComboBox<>(new String[]{" + itemsArray(n) + "})";
+            }
+            if ("JList".equals(n.type)) {
+                return "new JList<>(new String[]{" + itemsArray(n) + "})";
+            }
+            if ("JTable".equals(n.type)) {
+                // 表格的选项作为列名，先给几行空数据占位，
+                // 否则表格会是 0 行 0 列，画布上什么都看不到
+                StringBuilder cols = new StringBuilder();
+                StringBuilder blank = new StringBuilder();
+                for (int i = 0; i < n.items.size(); i++) {
+                    if (i > 0) {
+                        cols.append(", ");
+                        blank.append(", ");
+                    }
+                    cols.append('"').append(esc(n.items.get(i))).append('"');
+                    blank.append("\"\"");
+                }
+                return "new JTable(new Object[][]{"
+                        + "{" + blank + "}, {" + blank + "}, {" + blank + "}"
+                        + "}, new Object[]{" + cols + "})";
+            }
+        }
         switch (n.type) {
             case "JList":
                 return "new JList<>()";
@@ -725,6 +751,18 @@ public class CodeGenerator {
             default:
                 return "new " + n.type + "()";
         }
+    }
+
+    /** 把选项列表转成 Java 字符串数组字面量的内容部分 */
+    private static String itemsArray(WidgetNode n) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n.items.size(); i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append('"').append(esc(n.items.get(i))).append('"');
+        }
+        return sb.toString();
     }
 
     /**

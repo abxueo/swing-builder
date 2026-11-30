@@ -61,6 +61,33 @@ public class WidgetNode {
     // ---------------------------------------------------- 事件
 
     /** 该控件已创建的事件方法名，如 onLoginButtonClick */
+    /**
+     * 下拉框/列表/表等的选项内容。
+     * <p>
+     * JComboBox、JList、JTable（第一列）、JRadioButton 组等需要预先给出
+     * 条目，否则生成的代码里是个空控件，用户还得手改。
+     * 空列表表示"不预置选项"，生成代码时保持原样。
+     */
+    public final List<String> items = new ArrayList<>();
+
+    /** 该控件类型是否支持配置选项 */
+    public static boolean supportsItems(String type) {
+        if (type == null) {
+            return false;
+        }
+        switch (type) {
+            case "JComboBox":
+            case "JList":
+            case "JTable":
+            case "JRadioButton":
+            case "JCheckBox":
+            case "JTabbedPane":
+                return true;
+            default:
+                return false;
+        }
+    }
+
     public final List<String> events = new ArrayList<>();
 
     /**
@@ -125,6 +152,7 @@ public class WidgetNode {
         n.gridHeight = gridHeight;
         n.gridWeightX = gridWeightX;
         n.gridWeightY = gridWeightY;
+        n.items.addAll(items);
         n.events.addAll(events);
         for (java.util.Map.Entry<String, List<String>> e : eventKeys.entrySet()) {
             n.eventKeys.put(e.getKey(), new ArrayList<>(e.getValue()));
