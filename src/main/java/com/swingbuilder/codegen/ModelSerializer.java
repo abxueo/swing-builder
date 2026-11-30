@@ -121,7 +121,14 @@ public final class ModelSerializer {
                 .append(n.gridWidth).append('|')
                 .append(n.gridHeight).append('|')
                 .append(enc(String.join(",", n.events))).append('|')
-                .append(enc(encodeKeys(n))).append('\n');
+                .append(enc(encodeKeys(n))).append('|')
+                // ---- 以下为 v3 新增：文字样式（旧文件没有这些段，读时回退）
+                .append(enc(nz(n.textStyle.fontFamily))).append('|')
+                .append(n.textStyle.fontSize).append('|')
+                .append(n.textStyle.bold ? '1' : '0').append('|')
+                .append(n.textStyle.italic ? '1' : '0').append('|')
+                .append(n.textStyle.colorRgb).append('|')
+                .append(enc(nz(n.textStyle.align))).append('\n');
         for (WidgetNode c : n.children) {
             emit(c, depth + 1, sb);
         }
@@ -217,6 +224,15 @@ public final class ModelSerializer {
                 // 第 21 段：键盘事件的按键绑定（老文件没有，跳过）
                 if (p.length >= 21) {
                     decodeKeys(n, dec(p[20]));
+                }
+                // 第 22~27 段：文字样式（v3 新增，老文件没有则保持默认）
+                if (p.length >= 27) {
+                    n.textStyle.fontFamily = dec(p[21]);
+                    n.textStyle.fontSize = parseInt(p[22], 0);
+                    n.textStyle.bold = "1".equals(p[23].trim());
+                    n.textStyle.italic = "1".equals(p[24].trim());
+                    n.textStyle.colorRgb = parseInt(p[25], -1);
+                    n.textStyle.align = dec(p[26]);
                 }
             }
 

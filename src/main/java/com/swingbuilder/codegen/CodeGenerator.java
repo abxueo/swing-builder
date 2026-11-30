@@ -401,6 +401,10 @@ public class CodeGenerator {
         // ---- 3) 文本 / 标题
         emitText(node, var);
 
+        // ---- 3.5) 文字样式（字体/颜色/对齐）
+        //      未配置时一行都不生成，保证老项目代码不变
+        emitTextStyle(node, var);
+
         // ---- 4) 尺寸：仅 null 布局的父容器才写 setBounds
         if (!rootSelf) {
             if (mode == SizeMode.ABSOLUTE) {
@@ -446,6 +450,98 @@ public class CodeGenerator {
                 }
                 break;
             }
+        }
+    }
+
+    /**
+     * 生成控件文字样式代码。
+     * <p>
+     * 三项独立判断，没配的就不写：
+     * 字体（family/size/style 任一非默认）、颜色、对齐。
+     * 全部未配置时**不产生任何代码**，与没有这个功能时完全一致。
+     */
+    private void emitTextStyle(WidgetNode node, String var) {
+        com.swingbuilder.model.TextStyle ts = node.textStyle;
+        if (ts == null || ts.isEmpty()) {
+            return;
+        }
+
+        // ---- 字体：三项要一起给出，因为 Font 是一个整体对象。
+        // 用户只改了字号时，字体名与样式位取当前默认值，
+        // 否则会用 null 字体名生成非法代码。
+        if (ts.hasFont()) {
+            String family = (ts.fontFamily == null || ts.fontFamily.isEmpty())
+                    ? var + ".getFont().getName()"
+                    : "\"" + escFont(ts.fontFamily) + "\"";
+            String size = ts.fontSize > 0
+                    ? String.valueOf(ts.fontSize)
+                    : var + ".getFont().getSize()";
+            line(var + ".setFont(new Font(" + family
+                    + ", " + fontStyleCode(ts) + ", " + size + "));");
+        }
+
+        // ---- 颜色
+        if (ts.hasColor()) {
+            line(var + ".setForeground(new Color(0x"
+                    + String.format("%06X", ts.colorRgb & 0xFFFFFF) + "));");
+        }
+
+        // ---- 对齐：只有支持水平对齐的控件才生成
+        if (ts.hasAlign() && supportsAlign(node.type)) {
+            line(var + ".setHorizontalAlignment(" + alignCode(ts.align) + ");");
+        }
+    }
+
+    /** 生成 Font 样式常量表达式 */
+    private static String fontStyleCode(com.swingbuilder.model.TextStyle ts) {
+        if (ts.bold && ts.italic) {
+            return "Font.BOLD | Font.ITALIC";
+        }
+        if (ts.bold) {
+            return "Font.BOLD";
+        }
+        if (ts.italic) {
+            return "Font.ITALIC";
+        }
+        return "Font.PLAIN";
+    }
+
+    /** 生成 Swing 水平对齐常量表达式 */
+    private static String alignCode(String align) {
+        if ("left".equals(align)) {
+            return "SwingConstants.LEFT";
+        }
+        if ("right".equals(align)) {
+            return "SwingConstants.RIGHT";
+        }
+        return "SwingConstants.CENTER";
+    }
+
+    /** 字体名需要转义，避免用户输入引号导致生成代码非法 */
+    private static String escFont(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    /**
+     * 是否支持 setHorizontalAlignment。
+     * <p>
+     * 这些类的公共父类/接口才有这个方法，其它控件调了会编译不过。
+     */
+    private static boolean supportsAlign(String type) {
+        switch (type) {
+            case "JLabel":
+            case "JTextField":
+            case "JPasswordField":
+            case "JFormattedTextField":
+            case "JTextArea":
+            case "JButton":
+            case "JToggleButton":
+            case "JCheckBox":
+            case "JRadioButton":
+            case "JTabbedPane":
+                return true;
+            default:
+                return false;
         }
     }
 

@@ -1178,18 +1178,46 @@ public class DesignerCanvas extends JPanel {
 
         String text = node.text;
         if (text != null && !text.isEmpty()) {
-            g2.setColor(new Color(42, 46, 54));
-            g2.setFont(getFont().deriveFont(Font.PLAIN, 12f));
+            // 文字样式：字体/字号/粗斜体/颜色/对齐，未配置时用默认
+            com.swingbuilder.model.TextStyle ts = node.textStyle;
+            g2.setColor(ts.hasColor()
+                    ? new Color(ts.colorRgb) : new Color(42, 46, 54));
+            g2.setFont(previewFont(ts));
             java.awt.FontMetrics fm = g2.getFontMetrics();
             int tw = fm.stringWidth(text);
-            int tx = r.x + Math.max(4, (r.width - tw) / 2);
+
+            // 水平对齐：默认居中，与旧行为一致
+            String align = ts.align == null ? "" : ts.align;
+            int tx;
+            if ("left".equals(align)) {
+                tx = r.x + 4;
+            } else if ("right".equals(align)) {
+                tx = r.x + r.width - tw - 4;
+            } else {
+                tx = r.x + Math.max(4, (r.width - tw) / 2);
+            }
             int ty = r.y + (r.height + fm.getAscent()) / 2 - 2;
+
             // 裁剪，避免文字溢出控件
             java.awt.Shape old = g2.getClip();
             g2.clipRect(r.x + 1, r.y + 1, Math.max(1, r.width - 2), Math.max(1, r.height - 2));
             g2.drawString(text, tx, ty);
             g2.setClip(old);
         }
+    }
+
+    /**
+     * 把文字样式转成画布预览用的字体。
+     * <p>
+     * 与生成代码保持一致：字体名留空用当前默认，字号 0 用 12。
+     */
+    private java.awt.Font previewFont(com.swingbuilder.model.TextStyle ts) {
+        java.awt.Font base = getFont();
+        String family = (ts.fontFamily == null || ts.fontFamily.isEmpty())
+                ? base.getName() : ts.fontFamily;
+        int size = ts.fontSize > 0 ? ts.fontSize : 12;
+        int style = ts.fontStyleBits();
+        return new java.awt.Font(family, style, size);
     }
 
     /** 按控件类型绘制不同的边框/填充，提高辨识度 */

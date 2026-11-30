@@ -34,6 +34,8 @@ verify/.out/
 verify/.build.log
 verify/styletmp/
 verify/e2e/
+verify/tstmp/
+verify/.t/
 verify/as/
 verify/de/
 verify/evt/

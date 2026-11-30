@@ -35,8 +35,19 @@ public class WidgetNode {
     /** FlowLayout 对齐：left / center / right */
     public String flowAlign = "center";
 
-    /** 控件文字水平对齐：left / center / right（用于 setHorizontalAlignment） */
-    public String textAlign = "";
+    /**
+     * 旧版对齐字段，仅为兼容历史数据保留。
+     * 新代码请使用 {@link #textStyle} 的 align 字段。
+     */
+    public String legacyTextAlign = "";
+
+    /**
+     * 控件文字样式：字体、字号、粗斜体、颜色、对齐。
+     * <p>
+     * 永不返回 null，外部可直接读写其字段。
+     * 全部字段为空时表示"跟随默认"，生成代码不会多写任何东西。
+     */
+    public final TextStyle textStyle = new TextStyle();
 
     // ---------------------------------------------------- GridBag 约束
 
@@ -107,7 +118,7 @@ public class WidgetNode {
         n.gridCols = gridCols;
         n.boxAxis = boxAxis;
         n.flowAlign = flowAlign;
-        n.textAlign = textAlign;
+        n.textStyle.copyFrom(this.textStyle);
         n.gridX = gridX;
         n.gridY = gridY;
         n.gridWidth = gridWidth;

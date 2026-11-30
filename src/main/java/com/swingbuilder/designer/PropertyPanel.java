@@ -9,9 +9,13 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JColorChooser;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -19,6 +23,7 @@ import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
+import javax.swing.JToggleButton;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -64,6 +69,19 @@ public class PropertyPanel extends JPanel {
     /** 样式说明文字 */
     private javax.swing.JLabel styleHint;
 
+    // ---- 文字样式区控件
+    private JComboBox<String> fontFamilyCombo;
+    private NumericField fontSizeField;
+    private JToggleButton boldToggle;
+    private JToggleButton italicToggle;
+    private JButton colorButton;
+    private JComboBox<String> alignCombo;
+    private JButton resetTextStyleButton;
+    /** 当前文字颜色的预览色块 */
+    private JPanel colorSwatch;
+    /** 重置按钮常驻引用，便于启用/禁用 */
+    private JPanel textStyleRows;
+
     public PropertyPanel(DesignerCanvas canvas) {
         this.canvas = canvas;
         setLayout(new BorderLayout());
@@ -82,6 +100,295 @@ public class PropertyPanel extends JPanel {
 
         buildRows();
         syncFromSelection();
+    }
+
+    // ---------------------------------------------------- 文字样式
+
+    /**
+     * 构建「文字样式」区。
+     * <p>
+     * 交互设计：
+     * <ul>
+     *   <li>字体下拉选「(默认)」时不写字体名，交给 L&amp;F</li>
+     *   <li>字号 0 表示默认；有数值才生效</li>
+     *   <li>粗体/斜体是开关按钮，可同时开启</li>
+     *   <li>颜色按钮点开取色器；旁边色块是当前色预览</li>
+     *   <li>对齐三选一，选「默认」时不生成对齐代码</li>
+     *   <li>底部「重置」一键恢复全部默认</li>
+     * </ul>
+     */
+    private void buildTextStyleSection() {
+        addSection("文字样式");
+
+        // ---- 字体
+        fontFamilyCombo = new JComboBox<>(fontFamilyChoices());
+        fontFamilyCombo.setFont(fontFamilyCombo.getFont()
+                .deriveFont(Font.PLAIN, 11f));
+        fontFamilyCombo.addActionListener(e -> {
+            if (!updating) {
+                applyTextStyle(ts -> ts.fontFamily = selectedFamily());
+            }
+        });
+        addRow("字体", fontFamilyCombo);
+
+        // ---- 字号
+        fontSizeField = new NumericField(0, 0, 200);
+        fontSizeField.setToolTipText("0 表示跟随默认；常用 12~18");
+        fontSizeField.addChangeListener(e -> {
+            if (!updating) {
+                int v = (int) Math.round(fontSizeField.getDoubleValue());
+                applyTextStyle(ts -> ts.fontSize = v);
+            }
+        });
+        addRow("字号", fontSizeField);
+
+        // ---- 粗体 / 斜体（并排两个开关）
+        JPanel styleRow = new JPanel(new GridLayout(1, 2, 6, 0));
+        styleRow.setOpaque(false);
+        boldToggle = makeStyleToggle("B", "加粗",
+                getFont().deriveFont(Font.BOLD, 12f));
+        italicToggle = makeStyleToggle("I", "斜体",
+                getFont().deriveFont(Font.ITALIC, 12f));
+        boldToggle.addActionListener(e -> {
+            if (!updating) {
+                boolean on = boldToggle.isSelected();
+                applyTextStyle(ts -> ts.bold = on);
+            }
+        });
+        italicToggle.addActionListener(e -> {
+            if (!updating) {
+                boolean on = italicToggle.isSelected();
+                applyTextStyle(ts -> ts.italic = on);
+            }
+        });
+        styleRow.add(boldToggle);
+        styleRow.add(italicToggle);
+        addRow("字形", styleRow);
+
+        // ---- 颜色
+        JPanel colorRow = new JPanel(new BorderLayout(6, 0));
+        colorRow.setOpaque(false);
+        colorSwatch = new JPanel();
+        colorSwatch.setPreferredSize(new Dimension(22, 22));
+        colorSwatch.setBorder(BorderFactory.createLineBorder(
+                new Color(190, 196, 205)));
+        colorRow.add(colorSwatch, BorderLayout.WEST);
+
+        colorButton = new JButton("选择颜色…");
+        colorButton.setFont(colorButton.getFont().deriveFont(Font.PLAIN, 11f));
+        colorButton.addActionListener(e -> pickTextColor());
+        colorRow.add(colorButton, BorderLayout.CENTER);
+        addRow("颜色", colorRow);
+
+        // ---- 对齐
+        alignCombo = new JComboBox<>(new String[]{
+                "(默认)", "左对齐", "居中", "右对齐"});
+        alignCombo.setFont(alignCombo.getFont().deriveFont(Font.PLAIN, 11f));
+        alignCombo.addActionListener(e -> {
+            if (!updating) {
+                String a;
+                switch (alignCombo.getSelectedIndex()) {
+                    case 1:
+                        a = "left";
+                        break;
+                    case 2:
+                        a = "center";
+                        break;
+                    case 3:
+                        a = "right";
+                        break;
+                    default:
+                        a = "";
+                }
+                applyTextStyle(ts -> ts.align = a);
+            }
+        });
+        addRow("对齐", alignCombo);
+
+        // ---- 重置
+        resetTextStyleButton = new JButton("重置为默认");
+        resetTextStyleButton.setFont(resetTextStyleButton.getFont()
+                .deriveFont(Font.PLAIN, 11f));
+        resetTextStyleButton.setToolTipText("把字体、字号、字形、颜色、对齐全部恢复默认");
+        resetTextStyleButton.addActionListener(e -> {
+            WidgetNode n = canvas.getSelected();
+            if (n == null) {
+                return;
+            }
+            n.textStyle.reset();
+            syncTextStyle();
+            canvas.notifyModelChanged();
+            canvas.repaint();
+        });
+        JPanel resetRow = new JPanel(new BorderLayout());
+        resetRow.setOpaque(false);
+        resetRow.add(resetTextStyleButton, BorderLayout.EAST);
+        addRow("", resetRow);
+    }
+
+    /** 造一个字形开关按钮（B / I） */
+    private JToggleButton makeStyleToggle(String label, String tip,
+                                          Font f) {
+        JToggleButton t = new JToggleButton(label);
+        t.setFont(f);
+        t.setToolTipText(tip);
+        t.setFocusable(false);
+        t.setMargin(new Insets(2, 6, 2, 6));
+        return t;
+    }
+
+    /** 常用字体列表，首项是「默认」 */
+    private String[] fontFamilyChoices() {
+        // 只列跨平台常见的几种，避免列出系统里不存在的字体
+        return new String[]{
+                "(默认)", "SansSerif", "Serif", "Monospaced",
+                "Dialog", "DialogInput",
+                "Microsoft YaHei", "SimSun", "SimHei",
+                "Arial", "Times New Roman", "Courier New"};
+    }
+
+    /** 从下拉框取出要写入的字体名，选「(默认)」返回空串 */
+    private String selectedFamily() {
+        Object v = fontFamilyCombo.getSelectedItem();
+        if (v == null) {
+            return "";
+        }
+        String s = v.toString();
+        return s.startsWith("(") ? "" : s;
+    }
+
+    /** 统一的样式修改入口：改完后同步控件、重绘、写回源码 */
+    private void applyTextStyle(java.util.function.Consumer<
+            com.swingbuilder.model.TextStyle> mutator) {
+        WidgetNode n = canvas.getSelected();
+        if (n == null) {
+            return;
+        }
+        mutator.accept(n.textStyle);
+        canvas.notifyModelChanged();
+        canvas.repaint();
+        // 改完刷新一次色块，让预览与实际一致
+        updateColorSwatch(n.textStyle);
+    }
+
+    /** 打开取色器 */
+    private void pickTextColor() {
+        WidgetNode n = canvas.getSelected();
+        if (n == null) {
+            return;
+        }
+        java.awt.Color init = n.textStyle.hasColor()
+                ? new java.awt.Color(n.textStyle.colorRgb)
+                : java.awt.Color.BLACK;
+        java.awt.Color c = JColorChooser.showDialog(this, "选择文字颜色", init);
+        if (c != null) {
+            n.textStyle.colorRgb = c.getRGB() & 0xFFFFFF;
+            updateColorSwatch(n.textStyle);
+            canvas.notifyModelChanged();
+            canvas.repaint();
+        }
+    }
+
+    private void updateColorSwatch(com.swingbuilder.model.TextStyle ts) {
+        if (colorSwatch == null) {
+            return;
+        }
+        if (ts.hasColor()) {
+            colorSwatch.setBackground(new java.awt.Color(ts.colorRgb));
+        } else {
+            // 未设置时显示斜纹空白，区别于"选了白色"
+            colorSwatch.setBackground(new Color(246, 247, 249));
+        }
+        colorSwatch.repaint();
+    }
+
+    /** 把选中控件的文字样式同步到界面控件 */
+    private void syncTextStyle() {
+        WidgetNode n = canvas.getSelected();
+        if (fontFamilyCombo == null) {
+            return;
+        }
+        com.swingbuilder.model.TextStyle ts = n == null
+                ? new com.swingbuilder.model.TextStyle() : n.textStyle;
+
+        updating = true;
+        try {
+            // 字体
+            String fam = ts.fontFamily == null ? "" : ts.fontFamily;
+            if (fam.isEmpty()) {
+                fontFamilyCombo.setSelectedIndex(0);
+            } else {
+                boolean found = false;
+                for (int i = 1; i < fontFamilyCombo.getItemCount(); i++) {
+                    if (fam.equals(fontFamilyCombo.getItemAt(i))) {
+                        fontFamilyCombo.setSelectedIndex(i);
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    // 不在预设列表里（比如从旧文件读出来的），原样显示
+                    fontFamilyCombo.addItem(fam);
+                    fontFamilyCombo.setSelectedItem(fam);
+                }
+            }
+
+            fontSizeField.setDoubleValue(ts.fontSize);
+            boldToggle.setSelected(ts.bold);
+            italicToggle.setSelected(ts.italic);
+
+            switch (ts.align == null ? "" : ts.align) {
+                case "left":
+                    alignCombo.setSelectedIndex(1);
+                    break;
+                case "center":
+                    alignCombo.setSelectedIndex(2);
+                    break;
+                case "right":
+                    alignCombo.setSelectedIndex(3);
+                    break;
+                default:
+                    alignCombo.setSelectedIndex(0);
+            }
+            updateColorSwatch(ts);
+        } finally {
+            updating = false;
+        }
+        updateTextStyleEnabled(n);
+    }
+
+    /** 没选中控件时禁用整块；某些控件不支持对齐时禁掉对齐下拉 */
+    private void updateTextStyleEnabled(WidgetNode n) {
+        boolean on = n != null;
+        for (JComponent c : new JComponent[]{
+                fontFamilyCombo, fontSizeField, boldToggle, italicToggle,
+                colorButton, alignCombo, resetTextStyleButton}) {
+            if (c != null) {
+                c.setEnabled(on);
+            }
+        }
+        if (on && alignCombo != null) {
+            alignCombo.setEnabled(supportsAlign(n.type));
+        }
+    }
+
+    /** 与 CodeGenerator 保持一致的"支持对齐"判断 */
+    private static boolean supportsAlign(String type) {
+        switch (type) {
+            case "JLabel":
+            case "JTextField":
+            case "JPasswordField":
+            case "JFormattedTextField":
+            case "JTextArea":
+            case "JButton":
+            case "JToggleButton":
+            case "JCheckBox":
+            case "JRadioButton":
+            case "JTabbedPane":
+                return true;
+            default:
+                return false;
+        }
     }
 
     /**
@@ -292,6 +599,8 @@ public class PropertyPanel extends JPanel {
         addRow("布局管理器", layoutCombo);
         addHint(layoutHint);
 
+        buildTextStyleSection();
+
         // 使用提示
         JLabel tip = new JLabel("<html><body style='width:180px'>"
                 + "数值框：按住左右拖动可增减，<br>"
@@ -400,6 +709,8 @@ public class PropertyPanel extends JPanel {
                 layoutCombo.setSelectedItem("null");
                 layoutCombo.setEnabled(false);
                 layoutHint.setText(" ");
+                // 没选中控件时文字样式区也要复位并禁用，否则会残留上一个控件的值
+                syncTextStyle();
                 return;
             }
             nameField.setText(n.name);
@@ -414,6 +725,9 @@ public class PropertyPanel extends JPanel {
         } finally {
             updating = false;
         }
+        // 放在 finally 之后：syncTextStyle 自己会管 updating 标志，
+        // 嵌在 finally 里会被外层提前复位
+        syncTextStyle();
     }
 
     /**

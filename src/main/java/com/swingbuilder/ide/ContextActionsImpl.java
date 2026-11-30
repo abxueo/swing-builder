@@ -317,7 +317,7 @@ class ContextActionsImpl implements ContextMenuBuilder.Actions {
         }
         // 文字对齐实际写到节点上，由代码生成器读取
         node.constraint = node.constraint; // 保持其它约束不变
-        node.textAlign = align;
+        node.textStyle.align = align;
         changed();
     }
 
