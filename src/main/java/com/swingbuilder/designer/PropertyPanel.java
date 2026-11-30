@@ -624,10 +624,10 @@ public class PropertyPanel extends JPanel {
         addRow("布局管理器", layoutCombo);
         addHint(layoutHint);
 
-        // 文字样式已拆成独立标签页，这里不再混在属性页里
-        buildTextStylePage();
-
-        // 使用提示
+        // 使用提示必须放在切页之前。
+        // buildTextStylePage() 会把 targetRow 重置为 0 并切到字体页，
+        // 之后再往属性页加内容就会落到第 0 行——表现为提示跑最上面、
+        // 填充面板紧随其后，把下面的字段全都推到中间。
         JLabel tip = new JLabel("<html><body style='width:180px'>"
                 + "数值框：按住左右拖动可增减，<br>"
                 + "Shift 加速 10 倍，Alt 微调，<br>"
@@ -639,6 +639,9 @@ public class PropertyPanel extends JPanel {
 
         // 底部填充：把剩余竖直空间吃掉，内容才不会被拉伸
         addFiller();
+
+        // 属性页到此完整，再切去构建字体页
+        buildTextStylePage();
     }
 
     /**

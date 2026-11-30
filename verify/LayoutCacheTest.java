@@ -1,4 +1,5 @@
 import com.swingbuilder.designer.DesignerCanvas;
+import com.swingbuilder.designer.NumericField;
 import com.swingbuilder.designer.PropertyPanel;
 import com.swingbuilder.model.FormModel;
 import com.swingbuilder.model.WidgetNode;
@@ -69,12 +70,59 @@ public class LayoutCacheTest {
         check("字体页已装载内容", textPage.getComponentCount() >= 10,
                 "组件数=" + textPage.getComponentCount());
 
-        // 检查填充面板在最后一行（y 最大）
-        int maxY = 0;
+        // 校验内容是"从上到下按顺序"排在网格里，而不只是行号连续。
+        // 曾经出过这样的错：提示与填充面板被放到第 0、1 行，
+        // 行号依然连续（0,1,2...），但内容顺序全乱了——
+        // 提示跑最上面，填充把下面所有字段推到中间。
+        java.awt.GridBagLayout gblPages =
+                (java.awt.GridBagLayout) propsPage.getLayout();
+        java.util.Map<Integer, java.util.List<String>> byRow =
+                new java.util.TreeMap<>();
         for (Component c : propsPage.getComponents()) {
-            maxY = Math.max(maxY, c.getY());
+            int gy = gblPages.getConstraints(c).gridy;
+            byRow.computeIfAbsent(gy, k -> new java.util.ArrayList<>())
+                    .add(labelOf(c));
         }
-        check("填充面板位于末尾", maxY > minY, "maxY=" + maxY);
+        // 按行拼成顺序串，检查关键分组的相对次序
+        StringBuilder order = new StringBuilder();
+        for (java.util.Map.Entry<Integer, java.util.List<String>> e
+                : byRow.entrySet()) {
+            for (String t : e.getValue()) {
+                order.append(t).append('|');
+            }
+        }
+        String seq = order.toString();
+
+        int iMark = seq.indexOf("标识");
+        int iName = seq.indexOf("字段名");
+        int iPos = seq.indexOf("位置与尺寸");
+        int iLayout = seq.indexOf("布局");
+        int iMgr = seq.indexOf("布局管理器");
+        int iTip = seq.indexOf("使用提示");
+
+        check("「标识」在最前", iMark >= 0 && iMark < iName, "i=" + iMark);
+        check("「字段名」紧跟标识之后", iName > iMark && iName < iPos,
+                "i=" + iName);
+        check("「位置与尺寸」在字段名之后", iPos > iName, "i=" + iPos);
+        check("「布局」在位置尺寸之后", iLayout > iPos, "i=" + iLayout);
+        check("「布局管理器」在布局分组之后", iMgr > iLayout, "i=" + iMgr);
+        check("「使用提示」在最后（不是跑到顶部）", iTip > iMgr,
+                "i=" + iTip);
+        check("提示不在第 0 行",
+                !byRow.getOrDefault(0, java.util.List.of())
+                        .contains("使用提示"), null);
+
+        // 填充面板必须占最大行号，且是最后一个组件
+        int fillerRow = byRow.isEmpty()
+                ? -1 : ((java.util.TreeMap<Integer, java.util.List<String>>)
+                byRow).lastKey();
+        check("填充面板在最大行号", fillerRow == byRow.size() - 1,
+                "fillerRow=" + fillerRow + " 行数=" + byRow.size());
+        check("填充面板是最后一行唯一组件",
+                byRow.get(fillerRow) != null
+                        && byRow.get(fillerRow).size() == 1,
+                byRow.get(fillerRow) == null ? "null"
+                        : byRow.get(fillerRow).toString());
 
         System.out.println("\n=== 2. 坐标缓存复用与失效 ===");
         DesignerCanvas c2 = new DesignerCanvas();
@@ -158,6 +206,27 @@ public class LayoutCacheTest {
         Graphics2D g = img.createGraphics();
         c.paint(g);
         g.dispose();
+    }
+
+    /** 取组件用于比较的可读标签 */
+    static String labelOf(Component c) {
+        if (c instanceof JLabel) {
+            String t = ((JLabel) c).getText();
+            if (t == null) {
+                return "";
+            }
+            if (t.startsWith("<html>")) {
+                return "使用提示";
+            }
+            return t;
+        }
+        if (c instanceof JComboBox) {
+            return "下拉";
+        }
+        if (c instanceof NumericField) {
+            return "数值";
+        }
+        return c.getClass().getSimpleName();
     }
 
     static void layoutDeep(Container c) {
