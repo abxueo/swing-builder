@@ -527,6 +527,8 @@ public class AiAssistantDialog extends DialogWrapper {
             }
         }
         task.methodName = task.suggestedMethodName;
+        // 已有方法时先让模型判断是否已经满足，避免覆盖出重复逻辑
+        task.askSatisfied = !isNew;
 
         new Thread(() -> {
             AiClient client = new AiClient(settings);
@@ -544,6 +546,17 @@ public class AiAssistantDialog extends DialogWrapper {
                     return;
                 }
                 String code = PromptBuilder.cleanCode(r.content);
+                if (PromptBuilder.isNoChange(code)) {
+                    generatedCode = null;
+                    String msg = "现有实现已满足这条需求，无需改动。\n\n"
+                            + "若效果不对，可把需求写得更具体后重试，"
+                            + "或直接在下方自己编辑代码。";
+                    resultArea.setText(msg);
+                    resultArea.setCaretPosition(0);
+                    setStatus("已有代码已满足需求，未做改动",
+                            new Color(60, 140, 80));
+                    return;
+                }
                 generatedCode = code;
                 resultArea.setText(code);
                 resultArea.setCaretPosition(0);

@@ -514,6 +514,13 @@ public class DesignerPanel extends JPanel {
                                 "找不到方法 " + targetMethod + "()。", "Swing Builder AI");
                         return;
                     }
+                    // 兜底：生成结果和已有代码实质相同，直接跳过，不写入
+                    if (com.swingbuilder.ai.MethodLocator.sameBody(
+                            span.body, code)) {
+                        aiPanel.appendStatus(
+                                "生成结果与现有代码一致，未做改动");
+                        return;
+                    }
                     if (!com.swingbuilder.ai.MethodLocator.isPlaceholder(span.body)) {
                         int ok = Messages.showYesNoDialog(project,
                                 "方法 " + targetMethod + "() 里已有代码，"

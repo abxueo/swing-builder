@@ -413,6 +413,40 @@ public final class MethodLocator {
     /**
      * 判断方法体是否只有 TODO 占位、没有真实逻辑。
      */
+    /**
+     * 两段方法体是否实质相同。
+     * <p>
+     * 用作写入前的兜底：即使模型没有按协议输出 NO_CHANGE，
+     * 只要生成结果和已有代码去掉空白与注释后一致，
+     * 就不必写文件——重复写一次只会让文件时间戳无意义地变动，
+     * 也可能被误认为改过代码。
+     */
+    public static boolean sameBody(String a, String b) {
+        return normalizeForCompare(a).equals(normalizeForCompare(b));
+    }
+
+    /** 去掉空白、注释、行尾分号差异，用于比较 */
+    private static String normalizeForCompare(String body) {
+        if (body == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String line : body.split("\\R")) {
+            String t = line.trim();
+            if (t.isEmpty()) {
+                continue;
+            }
+            // 丢掉整行注释
+            if (t.startsWith("//") || t.startsWith("/*")
+                    || t.startsWith("*") || t.startsWith("*/")) {
+                continue;
+            }
+            // 压缩连续空白
+            sb.append(t.replaceAll("\\s+", " "));
+        }
+        return sb.toString();
+    }
+
     public static boolean isPlaceholder(String body) {
         if (body == null) {
             return true;

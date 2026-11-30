@@ -571,18 +571,42 @@ public class AiPanel extends JPanel {
         task.otherWidgets = collectWidgets(m, anchor);
         task.multiTargetMode = multi;
 
+        String src = host.currentSource();
         if (multi) {
             // 多目标：为每个被 @ 的控件安排落点方法
-            String src = host.currentSource();
             Map<String, MultiTargetWriter.Slot> slots =
                     MultiTargetWriter.plan(m, mentioned, src);
             for (Map.Entry<String, MultiTargetWriter.Slot> e : slots.entrySet()) {
                 task.targetMethods.put(e.getKey(), e.getValue().method);
             }
+            // 多目标也要求先判断，避免反复生成同一段逻辑
+            task.askSatisfied = true;
         } else {
-            task.newMethodMode = true;
-            task.suggestedMethodName = suggestName(anchor);
-            task.methodName = task.suggestedMethodName;
+            // 单控件：优先复用该控件已有的事件方法，
+            // 这样能读到已有代码，判断是否已经满足需求。
+            // 之前这里总是新建方法，导致点一次生成就多一个方法。
+            String existing = null;
+            if (anchor != null) {
+                for (String ev : anchor.events) {
+                    if (src != null && !src.isEmpty()
+                            && MethodLocator.find(src, ev) != null) {
+                        existing = ev;
+                        break;
+                    }
+                }
+            }
+            if (existing != null) {
+                task.methodName = existing;
+                task.newMethodMode = false;
+                MethodLocator.Span span = MethodLocator.find(src, existing);
+                task.currentBody = span == null ? "" : span.body;
+            } else {
+                task.newMethodMode = true;
+                task.suggestedMethodName = suggestName(anchor);
+                task.methodName = task.suggestedMethodName;
+                task.currentBody = "";
+            }
+            task.askSatisfied = true;
         }
 
         generateBtn.setEnabled(false);
@@ -604,6 +628,24 @@ public class AiPanel extends JPanel {
                     return;
                 }
                 String code = PromptBuilder.cleanCode(r.content);
+
+                // 模型判断已有代码已满足需求：不产出代码，也不必应用
+                if (PromptBuilder.isNoChange(code)) {
+                    lastCode = null;
+                    lastParts = null;
+                    applyBtn.setEnabled(false);
+                    String msg = "现有实现已满足这条需求，无需改动。\n\n"
+                            + "如果你觉得效果不对，可以：\n"
+                            + "  · 把需求写得更具体再生成一次\n"
+                            + "  · 或者直接点「应用」旁边的空白自己改代码";
+                    resultArea.setText(msg);
+                    resultArea.setCaretPosition(0);
+                    session.setResult(msg);
+                    setStatus("已有代码已满足需求，未做改动",
+                            new Color(60, 140, 80));
+                    return;
+                }
+
                 lastCode = code;
                 lastParts = null;
                 if (multi && MultiTargetParser.looksMultiTarget(code)) {

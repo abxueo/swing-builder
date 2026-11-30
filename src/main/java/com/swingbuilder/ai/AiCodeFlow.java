@@ -235,6 +235,8 @@ public final class AiCodeFlow {
         task.currentBody = span == null ? "" : span.body;
         task.otherWidgets = collectOtherWidgets(model, widget);
         task.requirement = "";
+        // 已有内容时先判断是否已经满足，避免重复堆代码
+        task.askSatisfied = !MethodLocator.isPlaceholder(task.currentBody);
 
         // ---- 3. 让用户描述需求并生成
         AiGenDialog genDlg = new AiGenDialog(project, task, () -> source);

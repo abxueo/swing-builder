@@ -42,7 +42,23 @@ public final class PromptBuilder {
         public boolean multiTargetMode = false;
         /** 多控件模式下，各目标控件及其将要写入的方法名 */
         public java.util.Map<String, String> targetMethods = new java.util.LinkedHashMap<>();
+        /**
+         * 是否要求模型先判断已有代码是否已满足需求。
+         * <p>
+         * 为 true 时，若已有代码已满足需求，模型会输出
+         * NO_CHANGE 标记而不是重新生成一份，
+         * 避免每点一次生成就往方法里再塞一段重复逻辑。
+         */
+        public boolean askSatisfied = false;
     }
+
+    /**
+     * 已有代码已满足需求、无需改动的哨兵标记。
+     * <p>
+     * 模型输出这一行时，调用方应当不写入文件，
+     * 直接告诉用户现有实现已满足需求。
+     */
+    public static final String NO_CHANGE = "__NO_CHANGE__";
 
     // ------------------------------------------------------------ 系统提示
 
@@ -63,7 +79,11 @@ public final class PromptBuilder {
                 + "8. 如果需要弹窗提示，用 JOptionPane；需要输入框，用 JOptionPane.showInputDialog。\n"
                 + "9. 代码必须能直接编译通过，不要留 TODO、不要留省略号。\n"
                 + "10. 如果需求涉及网络或耗时操作，用 SwingUtilities.invokeLater 或 SwingWorker，"
-                + "不要阻塞 EDT。\n";
+                + "不要阻塞 EDT。\n"
+                + "11. 代码要精简：同样的逻辑只写一次，不要重复定义已有变量，"
+                + "不要留无用的中间变量，不要写冗余判空。\n"
+                + "12. 如果给出了已有代码，先读懂再动手：能复用就复用，"
+                + "已存在的判断、循环、赋值不要再写一遍。\n";
     }
 
     // ------------------------------------------------------------ 用户提示
@@ -122,6 +142,33 @@ public final class PromptBuilder {
                 sb.append("- ").append(w).append('\n');
             }
             sb.append("（这些字段可以直接引用，不要重新 new）\n\n");
+        }
+
+        // ---- 先判断已有代码是否已满足需求（避免重复生成）
+        if (task.askSatisfied) {
+            sb.append("[重要：先判断是否已经满足]\n");
+            String cur = task.currentBody == null ? "" : task.currentBody.trim();
+            if (cur.isEmpty()) {
+                sb.append("当前方法体是空的，直接按需求生成即可。\n\n");
+            } else {
+                sb.append("请先仔细阅读上面的[当前方法体]，判断它是否已经满足下面的需求。\n");
+                sb.append("\n");
+                sb.append("情况一：已有代码已经实现了需求要求的行为");
+                sb.append("（哪怕写法和你不同），则只输出这一行：\n");
+                sb.append("    ").append(NO_CHANGE).append("\n");
+                sb.append("不要输出任何其它内容。\n");
+                sb.append("\n");
+                sb.append("情况二：已有代码部分满足，或写法冗余、与需求有偏差，");
+                sb.append("则在保留正确部分的基础上，输出完整的、精简后的方法体。\n");
+                sb.append("注意要输出**整个方法体**（不是只输出差异），");
+                sb.append("因为这会整体替换原内容。\n");
+                sb.append("\n");
+                sb.append("情况三：已有代码与该需求无关，或完全不符合，直接重写。\n");
+                sb.append("\n");
+                sb.append("判断标准：以需求描述的行为为准。如果已有代码已经能做到需求要求的事，");
+                sb.append("即使风格不同、变量名不同，也算满足，输出 ").append(NO_CHANGE).append("。\n");
+                sb.append("不要仅仅为了风格更漂亮就重写一个已经正确的实现。\n\n");
+            }
         }
 
         // ---- 用户需求
@@ -246,6 +293,66 @@ public final class PromptBuilder {
      * 清理模型返回内容：去掉 Markdown 围栏、前后解释文字。
      * 模型偶尔不遵守指令，这一步兜底。
      */
+    /**
+     * 判断模型输出是否表示"无需改动"。
+     * <p>
+     * 模型可能只输出哨兵本身，也可能带前后空白、引号、
+     * 或在不该说话时多说一句。这里做宽松判定：
+     * 只要整段内容去掉空白与常见包装后等于哨兵，就算无需改动。
+     */
+    /**
+     * 判断模型输出是否表示"无需改动"。
+     * <p>
+     * 模型可能只输出哨兵本身，也可能带引号、反引号、
+     * Markdown 加粗，或后面跟一句说明。这里逐个剥掉这些包装再比对。
+     * <p>
+     * 注意：剥包装时**不能**把下划线当作装饰符去掉——
+     * 哨兵本身就是 {@code __NO_CHANGE__}，去掉下划线会永远匹配不上。
+     */
+    public static boolean isNoChange(String code) {
+        if (code == null) {
+            return false;
+        }
+        String t = code.trim();
+        if (t.isEmpty()) {
+            return false;
+        }
+
+        // 逐层剥掉包裹符：空白、引号、反引号、Markdown 加粗、方括号
+        for (int i = 0; i < 4; i++) {
+            String before = t;
+            t = t.trim();
+            t = stripEdges(t, '"');
+            t = stripEdges(t, '\'');
+            t = stripEdges(t, '`');
+            t = stripEdges(t, '*');
+            t = stripEdges(t, '[');
+            t = stripEdges(t, ']');
+            if (t.equals(before)) {
+                break;
+            }
+        }
+
+        if (t.equals(NO_CHANGE)) {
+            return true;
+        }
+        // 哨兵可能独占首行，后面跟着说明文字
+        String firstLine = t.split("\\R")[0].trim();
+        return firstLine.equals(NO_CHANGE);
+    }
+
+    /** 去掉字符串首尾指定的成对包裹字符 */
+    private static String stripEdges(String s, char c) {
+        String r = s;
+        while (r.length() > 0 && r.charAt(0) == c) {
+            r = r.substring(1);
+        }
+        while (r.length() > 0 && r.charAt(r.length() - 1) == c) {
+            r = r.substring(0, r.length() - 1);
+        }
+        return r;
+    }
+
     public static String cleanCode(String raw) {
         if (raw == null) {
             return "";
