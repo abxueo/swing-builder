@@ -1052,8 +1052,9 @@ public class DesignerCanvas extends JPanel {
         g2.setColor(new Color(0, 0, 0, 18));
         g2.fillRect(rootRect.x + 3, rootRect.y + 3, rootRect.width, rootRect.height);
 
-        // 底色必须先填，再画网格，否则网格会被白色盖掉
-        g2.setColor(Color.WHITE);
+        // 底色按当前界面样式填充，切换样式时能立刻看出差别。
+        // 默认样式仍是纯白，与之前完全一致。
+        g2.setColor(new Color(model.style().backgroundRgb));
         g2.fillRect(rootRect.x, rootRect.y, rootRect.width, rootRect.height);
 
         if (gridVisible) {

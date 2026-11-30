@@ -33,7 +33,8 @@ public final class ModelSerializer {
                 .append(enc(m.packageName)).append('|')
                 .append(m.width).append('|')
                 .append(m.height).append('|')
-                .append(enc(m.title)).append('\n');
+                .append(enc(m.title)).append('|')
+                .append(enc(blankToDefault(m.styleId, "system"))).append('\n');
 
         emit(m.root, 0, sb);
 
@@ -168,6 +169,8 @@ public final class ModelSerializer {
                     m.width = parseInt(p[4], 800);
                     m.height = parseInt(p[5], 600);
                     m.title = dec(p[6]);
+                    // 第 8 段是样式 id，旧文件没有这一段，默认跟随系统
+                    m.styleId = p.length >= 8 ? dec(p[7]) : "system";
                 }
                 continue;
             }

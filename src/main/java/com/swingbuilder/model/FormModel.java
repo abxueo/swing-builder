@@ -21,6 +21,18 @@ public class FormModel {
     /** 根内容面板，本身也是一个 WidgetNode */
     public WidgetNode root = new WidgetNode("JPanel", "mainPanel");
 
+    /**
+     * 界面样式 id，对应 {@link UiStyle}。
+     * <p>
+     * 默认 system（跟随系统），保证老文件与默认行为不变。
+     */
+    public String styleId = "system";
+
+    /** 取当前样式对象（永不返回 null） */
+    public UiStyle style() {
+        return UiStyle.byId(styleId);
+    }
+
     /** 是否已被用户改动过（用于脏标记） */
     public boolean dirty = false;
 

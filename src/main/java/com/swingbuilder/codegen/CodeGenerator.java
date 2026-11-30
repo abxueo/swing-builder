@@ -60,6 +60,11 @@ public class CodeGenerator {
         // 早期版本把它留在区段外，导致改了窗体宽高后，
         // 画布变了但代码里的 setSize 永远不变。
         g.emitConstructor();
+        // 构造器里可能调用 applyStyle()，方法体也必须一起产出，
+        // 否则增量同步后会变成"调用了不存在的方法"，编译不过。
+        if (g.wantsPalette()) {
+            g.emitApplyStyle();
+        }
         g.line(CODE_END);
         return g.sb.toString();
     }
@@ -80,6 +85,12 @@ public class CodeGenerator {
         g.emitFields();
         g.emitGetters();
         g.emitInitComponents();
+        // 与另两条路径保持一致：构造器在这里，样式方法也跟着走，
+        // 避免出现"调用了 applyStyle() 却没有这个方法"。
+        g.emitConstructor();
+        if (g.wantsPalette()) {
+            g.emitApplyStyle();
+        }
         g.line(CODE_END);
         g.blank();
         g.emitEventsBlock();
@@ -116,6 +127,10 @@ public class CodeGenerator {
         emitInitComponents();
         // 构造函数放在自动区内，里面的 setSize(宽, 高) 才能跟随窗体尺寸变化
         emitConstructor();
+        // 非默认样式才生成配色方法（默认样式不产生任何额外代码）
+        if (wantsPalette()) {
+            emitApplyStyle();
+        }
         line(CODE_END);
         blank();
         emitEventsBlock();
@@ -195,6 +210,10 @@ public class CodeGenerator {
         line("public " + model.className + "() {");
         indent++;
         line("initComponents();");
+        // 非默认样式才生成配色代码，默认样式保持原样
+        if (wantsPalette()) {
+            line("applyStyle();");
+        }
         if ("JFrame".equals(model.superClass)) {
             line("setTitle(\"" + esc(model.title) + "\");");
             line("setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);");
@@ -215,14 +234,107 @@ public class CodeGenerator {
         blank();
     }
 
+    /**
+     * 是否需要生成配色代码。
+     * <p>
+     * 只有非默认样式才需要——默认样式完全交给 Look and Feel，
+     * 这样已有项目重新生成后代码不会有任何变化。
+     */
+    private boolean wantsPalette() {
+        return !"system".equals(model.style().id);
+    }
+
+    /**
+     * 生成 applyStyle()：按当前样式的调色板设置容器与文字颜色。
+     * <p>
+     * 为什么不逐个控件设色：那样代码会长得没法看，而且用户之后新增
+     * 控件就漏掉了。这里从根容器往下递归，一次性覆盖所有子组件。
+     */
+    private void emitApplyStyle() {
+        com.swingbuilder.model.UiStyle st = model.style();
+        blank();
+        line("private void applyStyle() {");
+        indent++;
+        line("Color bg = new Color(0x" + hex(st.backgroundRgb) + ");");
+        line("Color surface = new Color(0x" + hex(st.surfaceRgb) + ");");
+        line("Color fg = new Color(0x" + hex(st.textRgb) + ");");
+        line("Color accent = new Color(0x" + hex(st.accentRgb) + ");");
+        line("Font baseFont = new Font(\"SansSerif\", Font.PLAIN, "
+                + st.fontSize + ");");
+        blank();
+        line("if (getContentPane() instanceof JComponent) {");
+        indent++;
+        line("((JComponent) getContentPane()).setBackground(bg);");
+        indent--;
+        line("}");
+        line("applyStyleRecursive(" + model.root.name + ", bg, surface, fg,"
+                + " accent, baseFont);");
+        indent--;
+        line("}");
+        blank();
+
+        line("private void applyStyleRecursive(Container c, Color bg,"
+                + " Color surface,");
+        line("        Color fg, Color accent, Font f) {");
+        indent++;
+        line("if (c instanceof JComponent) {");
+        indent++;
+        line("((JComponent) c).setFont(f);");
+        indent--;
+        line("}");
+        line("for (Component comp : c.getComponents()) {");
+        indent++;
+        line("if (comp instanceof JButton || comp instanceof JToggleButton) {");
+        indent++;
+        line("((JComponent) comp).setBackground(accent);");
+        indent--;
+        line("} else if (comp instanceof JTextField"
+                + " || comp instanceof JTextArea");
+        line("        || comp instanceof JComboBox || comp instanceof JList");
+        line("        || comp instanceof JTable || comp instanceof JSpinner) {");
+        indent++;
+        line("((JComponent) comp).setBackground(surface);");
+        indent--;
+        line("} else if (comp instanceof Container) {");
+        indent++;
+        line("((Container) comp).setBackground(bg);");
+        indent--;
+        line("}");
+        line("if (comp instanceof JComponent) {");
+        indent++;
+        line("((JComponent) comp).setForeground(fg);");
+        line("((JComponent) comp).setFont(f);");
+        indent--;
+        line("}");
+        line("if (comp instanceof Container) {");
+        indent++;
+        line("applyStyleRecursive((Container) comp, bg, surface, fg,"
+                + " accent, f);");
+        indent--;
+        line("}");
+        indent--;
+        line("}");
+        indent--;
+        line("}");
+    }
+
+    /** 整数转 6 位十六进制，用于生成 Color 常量 */
+    private static String hex(int rgb) {
+        return String.format("%06X", rgb & 0xFFFFFF);
+    }
+
     private void emitMain() {
+        // 样式决定这里写哪种 Look and Feel。
+        // 默认样式（system）保持原来一模一样的三行，不改变已有项目的行为。
+        com.swingbuilder.model.UiStyle style = model.style();
+
         line("public static void main(String[] args) {");
         indent++;
         line("SwingUtilities.invokeLater(() -> {");
         indent++;
         line("try {");
         indent++;
-        line("UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());");
+        line("UIManager.setLookAndFeel(" + style.lookAndFeelExpression() + ");");
         indent--;
         line("} catch (Exception ignored) {");
         line("}");

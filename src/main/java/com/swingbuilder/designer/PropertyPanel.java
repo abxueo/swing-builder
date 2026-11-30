@@ -15,6 +15,7 @@ import java.awt.event.FocusEvent;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
@@ -58,6 +59,11 @@ public class PropertyPanel extends JPanel {
 
     private boolean updating = false;
 
+    /** 样式选择下拉框：始终可见，不随选中控件变化 */
+    private JComboBox<com.swingbuilder.model.UiStyle> styleCombo;
+    /** 样式说明文字 */
+    private javax.swing.JLabel styleHint;
+
     public PropertyPanel(DesignerCanvas canvas) {
         this.canvas = canvas;
         setLayout(new BorderLayout());
@@ -71,8 +77,153 @@ public class PropertyPanel extends JPanel {
         sp.getVerticalScrollBar().setUnitIncrement(16);
         add(sp, BorderLayout.CENTER);
 
+        // 样式选择放在顶部，始终可见（不随选中控件显隐）
+        add(buildStyleBar(), BorderLayout.NORTH);
+
         buildRows();
         syncFromSelection();
+    }
+
+    /**
+     * 顶部样式选择栏。
+     * <p>
+     * 为什么放在属性面板顶部而不是单开对话框：样式是"随时想换来看看"的
+     * 属性，放在常驻位置点一下就能切，比每次开对话框顺手。
+     */
+    private JComponent buildStyleBar() {
+        JPanel bar = new JPanel(new BorderLayout(0, 2));
+        bar.setBackground(new Color(246, 248, 251));
+        bar.setBorder(new EmptyBorder(8, 10, 8, 10));
+
+        JPanel topRow = new JPanel(new BorderLayout(6, 0));
+        topRow.setOpaque(false);
+        JLabel lbl = new JLabel("界面样式");
+        lbl.setFont(lbl.getFont().deriveFont(Font.BOLD, 11f));
+        topRow.add(lbl, BorderLayout.WEST);
+
+        styleCombo = new JComboBox<>(
+                com.swingbuilder.model.UiStyle.all().toArray(
+                        new com.swingbuilder.model.UiStyle[0]));
+        styleCombo.setFont(styleCombo.getFont().deriveFont(Font.PLAIN, 11f));
+        // 用自定义渲染器：显示名 + 小色块，让风格差异一眼可见
+        styleCombo.setRenderer(new javax.swing.DefaultListCellRenderer() {
+            @Override
+            public java.awt.Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index,
+                    boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index,
+                        isSelected, cellHasFocus);
+                if (value instanceof com.swingbuilder.model.UiStyle) {
+                    com.swingbuilder.model.UiStyle st =
+                            (com.swingbuilder.model.UiStyle) value;
+                    setText(st.displayName);
+                    setIcon(new ColorSwatch(st));
+                    setBorder(new EmptyBorder(2, 2, 2, 2));
+                    setFont(getFont().deriveFont(Font.PLAIN, 11f));
+                }
+                return this;
+            }
+        });
+        styleCombo.addActionListener(e -> {
+            if (!updating) {
+                applyStyleSelection();
+            }
+        });
+        topRow.add(styleCombo, BorderLayout.CENTER);
+        bar.add(topRow, BorderLayout.NORTH);
+
+        styleHint = new JLabel(" ");
+        styleHint.setFont(styleHint.getFont().deriveFont(Font.PLAIN, 10f));
+        styleHint.setForeground(new Color(120, 128, 140));
+        bar.add(styleHint, BorderLayout.SOUTH);
+        return bar;
+    }
+
+    /** 样式下拉框左侧的小色块图标，直观体现主色与底色 */
+    private static final class ColorSwatch implements javax.swing.Icon {
+        private final com.swingbuilder.model.UiStyle st;
+
+        ColorSwatch(com.swingbuilder.model.UiStyle st) {
+            this.st = st;
+        }
+
+        @Override
+        public void paintIcon(java.awt.Component c, java.awt.Graphics g, int x, int y) {
+            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+                        java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                // 底色圆角矩形
+                g2.setColor(new Color(st.backgroundRgb));
+                g2.fillRoundRect(x, y, 14, 14, 5, 5);
+                // 主色小方
+                g2.setColor(new Color(st.accentRgb));
+                g2.fillRoundRect(x + 3, y + 3, 8, 8, 3, 3);
+                // 描边
+                g2.setColor(new Color(0, 0, 0, 40));
+                g2.drawRoundRect(x, y, 13, 13, 5, 5);
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 16;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 16;
+        }
+    }
+
+    /** 用户切换样式：写进模型、刷新画布、触发代码重生成 */
+    private void applyStyleSelection() {
+        Object sel = styleCombo.getSelectedItem();
+        if (!(sel instanceof com.swingbuilder.model.UiStyle)) {
+            return;
+        }
+        com.swingbuilder.model.UiStyle st = (com.swingbuilder.model.UiStyle) sel;
+        com.swingbuilder.model.FormModel m = canvas.getModel();
+        if (m == null || st.id.equals(m.styleId)) {
+            return;
+        }
+        m.styleId = st.id;
+        m.dirty = true;
+        updateStyleHint(st);
+        // 画布按新样式重绘（背景/网格明暗）
+        canvas.repaint();
+        // 通知外部把改动写回源码
+        canvas.notifyModelChanged();
+    }
+
+    private void updateStyleHint(com.swingbuilder.model.UiStyle st) {
+        if (styleHint == null) {
+            return;
+        }
+        String d = st.description == null ? "" : st.description;
+        if (!st.isAvailable()) {
+            d = d + "（当前环境不支持该外观，将回退）";
+        }
+        styleHint.setText("<html><body style='width:200px'>" + d + "</body></html>");
+    }
+
+    /** 外部（打开文件/新建）切换模型后，把下拉框同步到模型里的样式 */
+    public void syncStyle() {
+        if (styleCombo == null) {
+            return;
+        }
+        com.swingbuilder.model.FormModel m = canvas.getModel();
+        com.swingbuilder.model.UiStyle cur = m == null
+                ? com.swingbuilder.model.UiStyle.defaultStyle() : m.style();
+        updating = true;
+        try {
+            styleCombo.setSelectedItem(cur);
+            updateStyleHint(cur);
+        } finally {
+            updating = false;
+        }
     }
 
     private int row = 0;

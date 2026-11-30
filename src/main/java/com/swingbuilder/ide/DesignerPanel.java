@@ -374,6 +374,8 @@ public class DesignerPanel extends JPanel {
         this.model = m;
         canvas.setModel(m);
         propertyPanel.syncFromSelection();
+        // 打开文件后把样式下拉框同步成该文件保存的样式
+        propertyPanel.syncStyle();
         updateStatus();
         repaint();
     }

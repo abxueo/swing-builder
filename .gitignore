@@ -32,6 +32,8 @@ swingBuilderAi.xml
 verify/.vout/
 verify/.out/
 verify/.build.log
+verify/styletmp/
+verify/e2e/
 verify/as/
 verify/de/
 verify/evt/
