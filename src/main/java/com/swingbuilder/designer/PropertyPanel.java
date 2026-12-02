@@ -152,7 +152,11 @@ public class PropertyPanel extends JPanel {
 
         // ---- 字号
         fontSizeField = new NumericField(0, 0, 200);
-        fontSizeField.setToolTipText("0 表示跟随默认；常用 12~18");
+        // 必须开可编辑：NumericField 默认 editable=false，
+        // 不开的话拖动、滚轮、双击输入全部被拦掉，字号怎么调都没反应
+        fontSizeField.setValueEditable(true);
+        fontSizeField.setToolTipText("0 表示跟随默认；常用 12~18，"
+                + "可拖动、滚轮或双击输入");
         fontSizeField.addChangeListener(e -> {
             if (!updating) {
                 int v = (int) Math.round(fontSizeField.getDoubleValue());
@@ -392,6 +396,12 @@ public class PropertyPanel extends JPanel {
             if (c != null) {
                 c.setEnabled(on);
             }
+        }
+        // NumericField 的"可编辑"与"启用"是两套标志：
+        // setEnabled(false) 会连带关掉交互，重新启用时要一并恢复 editable，
+        // 否则选中控件后字号框看着是亮的，却依然拖不动
+        if (fontSizeField != null) {
+            fontSizeField.setValueEditable(on);
         }
         if (on && alignCombo != null) {
             alignCombo.setEnabled(supportsAlign(n.type));
