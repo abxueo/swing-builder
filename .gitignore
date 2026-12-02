@@ -38,6 +38,8 @@ verify/tstmp/
 verify/.t/
 verify/tc*/
 verify/itmp/
+verify/gtmp/
+verify/.g/
 verify/.i/
 verify/as/
 verify/de/

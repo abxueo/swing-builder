@@ -36,6 +36,9 @@ public class ContextMenuBuilder {
         /** 编辑下拉框/列表/表格等控件的选项内容 */
         void editItems(WidgetNode node);
 
+        /** 设置单选/复选按钮所属的按钮组 */
+        void editGroup(WidgetNode node);
+
         void moveToFront(WidgetNode node);
 
         void moveToBack(WidgetNode node);
@@ -110,7 +113,15 @@ public class ContextMenuBuilder {
         rename.setEnabled(!isRoot);
         menu.add(rename);
 
-        // 只有需要预置内容的控件才显示（下拉框/列表/表格等）
+        // 单选/复选：设置所属按钮组（决定互斥范围）
+        if (WidgetNode.isGroupable(node.type)) {
+            String cur = node.groupName == null || node.groupName.trim().isEmpty()
+                    ? "未分组" : node.groupName.trim();
+            menu.add(item("设置分组…（当前：" + cur + "）", null,
+                    () -> actions.editGroup(node)));
+        }
+
+        // 下拉框/列表/表格等：设置条目内容
         if (WidgetNode.supportsItems(node.type)) {
             String label = "JTable".equals(node.type) ? "设置列名…" : "设置内容…";
             menu.add(item(label, null, () -> actions.editItems(node)));

@@ -183,7 +183,44 @@ public class CodeGenerator {
             }
             line("private " + n.type + " " + n.name + ";");
         }
+        // 按钮组字段：同组共用一份 ButtonGroup，单选框才能互斥
+        java.util.List<String> groups = collectGroups();
+        if (!groups.isEmpty()) {
+            blank();
+            line("// ---- 按钮组 ----");
+            for (String g : groups) {
+                line("private ButtonGroup " + WidgetNode.groupVarName(g) + ";");
+            }
+        }
         blank();
+    }
+
+    /** 收集所有被用到的按钮组名（去重、保持出现顺序） */
+    private java.util.List<String> collectGroups() {
+        java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
+        for (WidgetNode n : model.allNodes()) {
+            if (WidgetNode.isGroupable(n.type) && n.groupName != null
+                    && !n.groupName.trim().isEmpty()) {
+                set.add(n.groupName.trim());
+            }
+        }
+        return new java.util.ArrayList<>(set);
+    }
+
+    /** 某个组里按出现顺序排列的成员 */
+    private java.util.List<WidgetNode> membersOf(String groupName) {
+        java.util.List<WidgetNode> out = new java.util.ArrayList<>();
+        String g = groupName == null ? "" : groupName.trim();
+        if (g.isEmpty()) {
+            return out;
+        }
+        for (WidgetNode n : model.allNodes()) {
+            if (WidgetNode.isGroupable(n.type) && g.equals(
+                    n.groupName == null ? "" : n.groupName.trim())) {
+                out.add(n);
+            }
+        }
+        return out;
     }
 
     /** 父类为 JPanel 时，this 本身就是根容器，无需额外字段 */
@@ -360,11 +397,54 @@ public class CodeGenerator {
     private void emitInitComponents() {
         line("private void initComponents() {");
         indent++;
+        // 按钮组要在按钮实例化之前建好，之后往里 add 即可
+        emitButtonGroups();
         // 根节点的尺寸由窗体决定，不输出 setBounds
         emitNode(model.root, true, SizeMode.NONE);
+        // 所有控件都已实例化，此时再注册按钮组成员
+        emitButtonGroupMembers();
         indent--;
         line("}");
         blank();
+    }
+
+    /**
+     * 生成按钮组的初始化与成员注册。
+     * <p>
+     * 顺序很关键：ButtonGroup 必须先 new 出来，成员按钮再 add 进去，
+     * 否则单选框之间不会互斥——每个都能独立选中，正是之前的表现。
+     */
+    private void emitButtonGroups() {
+        java.util.List<String> groups = collectGroups();
+        if (groups.isEmpty()) {
+            return;
+        }
+        // 这里只负责把组建出来。成员注册必须等所有控件都 new 完
+        // 再做——否则 add 进去的是 null，单选框依然不会互斥。
+        for (String g : groups) {
+            line(WidgetNode.groupVarName(g) + " = new ButtonGroup();");
+        }
+        blank();
+    }
+
+    /** 把所有组成员注册到各自的 ButtonGroup（在控件实例化之后调用） */
+    private void emitButtonGroupMembers() {
+        boolean any = false;
+        for (String g : collectGroups()) {
+            String var = WidgetNode.groupVarName(g);
+            java.util.List<WidgetNode> members = membersOf(g);
+            if (members.size() < 2) {
+                // 只有一个成员时分组没有意义，不生成噪声代码
+                continue;
+            }
+            for (WidgetNode m : members) {
+                line(var + ".add(" + m.name + ");");
+            }
+            any = true;
+        }
+        if (any) {
+            blank();
+        }
     }
 
     /** 子节点尺寸模式 */

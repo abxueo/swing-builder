@@ -130,7 +130,9 @@ public final class ModelSerializer {
                 .append(n.textStyle.colorRgb).append('|')
                 .append(enc(nz(n.textStyle.align))).append('|')
                 // ---- v4 新增：选项内容（用 \u0001 分隔，避免条目里含逗号）
-                .append(enc(joinItems(n.items))).append('\n');
+                .append(enc(joinItems(n.items))).append('|')
+                // ---- v5 新增：按钮组名（单选/复选互斥用）
+                .append(enc(nz(n.groupName))).append('\n');
         for (WidgetNode c : n.children) {
             emit(c, depth + 1, sb);
         }
@@ -235,6 +237,10 @@ public final class ModelSerializer {
                     n.textStyle.italic = "1".equals(p[24].trim());
                     n.textStyle.colorRgb = parseInt(p[25], -1);
                     n.textStyle.align = dec(p[26]);
+                }
+                // 第 29 段：按钮组名（v5 新增）
+                if (p.length >= 29) {
+                    n.groupName = dec(p[28]);
                 }
                 // 第 28 段：选项内容（v4 新增）
                 if (p.length >= 28) {

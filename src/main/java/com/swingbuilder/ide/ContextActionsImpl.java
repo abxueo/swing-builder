@@ -248,6 +248,18 @@ class ContextActionsImpl implements ContextMenuBuilder.Actions {
     }
 
     @Override
+    public void editGroup(WidgetNode node) {
+        if (node == null || !WidgetNode.isGroupable(node.type)) {
+            return;
+        }
+        FormModel m = model();
+        if (GroupDialog.edit(canvas, node, GroupDialog.collectGroups(m))) {
+            changed();
+            canvas.repaint();
+        }
+    }
+
+    @Override
     public void rename(WidgetNode node) {
         if (node == null || node == model().root) {
             return;

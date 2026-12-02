@@ -1274,11 +1274,35 @@ public class DesignerCanvas extends JPanel {
 
             case "JCheckBox":
             case "JRadioButton": {
-                g2.setColor(new Color(100, 115, 135));
-                if ("JCheckBox".equals(t)) {
-                    g2.drawRect(x + 2, y + h / 2 - 6, 12, 12);
+                // 组内成员用强调色，未分组的单选框标成橙色提示——
+                // 未分组的单选框彼此不互斥，通常是配置漏了
+                boolean radio = !"JCheckBox".equals(t);
+                String grp = node.groupName == null ? "" : node.groupName.trim();
+                boolean ungrouped = grp.isEmpty();
+                if (ungrouped && radio) {
+                    g2.setColor(new Color(220, 140, 40));
+                } else if (!ungrouped) {
+                    g2.setColor(new Color(52, 120, 190));
                 } else {
+                    g2.setColor(new Color(100, 115, 135));
+                }
+                if (radio) {
                     g2.drawOval(x + 2, y + h / 2 - 6, 12, 12);
+                } else {
+                    g2.drawRect(x + 2, y + h / 2 - 6, 12, 12);
+                }
+                // 右上角小标记：显示所属组，让分组关系一眼可见
+                if (!ungrouped) {
+                    String tag = grp.length() > 8 ? grp.substring(0, 8) : grp;
+                    g2.setFont(g2.getFont().deriveFont(Font.PLAIN, 9f));
+                    java.awt.FontMetrics fm2 = g2.getFontMetrics();
+                    int tw2 = fm2.stringWidth(tag);
+                    int tx2 = x + w - tw2 - 4;
+                    int ty2 = y + 10;
+                    g2.setColor(new Color(52, 120, 190, 60));
+                    g2.fillRoundRect(tx2 - 3, ty2 - 8, tw2 + 6, 11, 5, 5);
+                    g2.setColor(new Color(40, 90, 150));
+                    g2.drawString(tag, tx2, ty2);
                 }
                 return;
             }

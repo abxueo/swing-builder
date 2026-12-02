@@ -62,6 +62,50 @@ public class WidgetNode {
 
     /** 该控件已创建的事件方法名，如 onLoginButtonClick */
     /**
+     * 单选/复选按钮所属的按钮组名。
+     * <p>
+     * 单选框靠"多个按钮共用一个 ButtonGroup"实现互斥，光有文字不够——
+     * 必须知道它属于哪一组。同名即同组。
+     * <p>
+     * 留空表示"不属于任何组"：单选框因此可以各自独立选中，
+     * 这是未分组时的自然行为；一旦填了组名，同组的就会互斥。
+     */
+    public String groupName = "";
+
+    /** 该控件是否是可分组的按钮（单选 / 复选） */
+    public static boolean isGroupable(String type) {
+        return "JRadioButton".equals(type) || "JCheckBox".equals(type);
+    }
+
+    // ---------------------------------------------------------- 按钮组
+
+    /**
+     * 同组内所有控件的共同前缀。
+     * <p>
+     * 组的命名沿用 Swing 的惯例：组名就是字段名的前缀。
+     * 例如组名 radioGroup1，成员字段名是 radioGroup1_1 / radioGroup1_2，
+     * ButtonGroup 变量则叫 radioGroup1Group。
+     * 用户改字段名时前缀跟着走，不会出现"名字叫 A 却在 B 组"的割裂。
+     */
+    public static String groupPrefix(String groupName) {
+        if (groupName == null || groupName.trim().isEmpty()) {
+            return "";
+        }
+        String g = groupName.trim();
+        // 保证是合法 Java 标识符的开头
+        if (!g.matches("[A-Za-z_$].*")) {
+            g = "g_" + g;
+        }
+        return g;
+    }
+
+    /** ButtonGroup 字段名 */
+    public static String groupVarName(String groupName) {
+        String p = groupPrefix(groupName);
+        return p.isEmpty() ? "" : p + "Group";
+    }
+
+    /**
      * 下拉框/列表/表等的选项内容。
      * <p>
      * JComboBox、JList、JTable（第一列）、JRadioButton 组等需要预先给出
@@ -79,8 +123,6 @@ public class WidgetNode {
             case "JComboBox":
             case "JList":
             case "JTable":
-            case "JRadioButton":
-            case "JCheckBox":
             case "JTabbedPane":
                 return true;
             default:
@@ -152,6 +194,7 @@ public class WidgetNode {
         n.gridHeight = gridHeight;
         n.gridWeightX = gridWeightX;
         n.gridWeightY = gridWeightY;
+        n.groupName = groupName;
         n.items.addAll(items);
         n.events.addAll(events);
         for (java.util.Map.Entry<String, List<String>> e : eventKeys.entrySet()) {

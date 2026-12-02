@@ -145,13 +145,34 @@ public class PalettePanel extends JPanel {
                         if (canvas != null) {
                             com.swingbuilder.model.WidgetNode node =
                                     canvas.dropWidget(spec, screen);
-                            // 需要预置内容的控件：拖出来就弹框让用户填，
-                            // 否则生成的是个空下拉框/空列表，还得手改代码
-                            if (node != null && com.swingbuilder.model.WidgetNode
-                                    .supportsItems(spec.type)) {
-                                com.swingbuilder.ide.ItemEditorDialog
-                                        .edit(canvas, node);
-                                canvas.notifyModelChanged();
+                            if (node != null) {
+                                boolean touched = false;
+                                // 单选/复选：最关键的是"属于哪一组"。
+                                // 单选框不分组成不了互斥，等于废控件。
+                                if (com.swingbuilder.model.WidgetNode
+                                        .isGroupable(spec.type)) {
+                                    // 先把推荐组填上，弹窗里预选好，用户直接回车即可
+                                    node.groupName = com.swingbuilder.ide
+                                            .GroupDialog.suggestGroup(
+                                                    canvas.getModel(),
+                                                    spec.type);
+                                    touched = com.swingbuilder.ide
+                                            .GroupDialog.edit(canvas, node,
+                                                    com.swingbuilder.ide
+                                                            .GroupDialog
+                                                            .collectGroups(
+                                                                    canvas.getModel()));
+                                } else if (com.swingbuilder.model.WidgetNode
+                                        .supportsItems(spec.type)) {
+                                    // 下拉框/列表/表：需要预置条目内容，
+                                    // 否则生成的是个空控件，还得手改代码
+                                    touched = com.swingbuilder.ide
+                                            .ItemEditorDialog
+                                            .edit(canvas, node);
+                                }
+                                if (touched) {
+                                    canvas.notifyModelChanged();
+                                }
                                 canvas.repaint();
                             }
                         }
