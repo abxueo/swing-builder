@@ -199,7 +199,8 @@ public class CodeGenerator {
     private java.util.List<String> collectGroups() {
         java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
         for (WidgetNode n : model.allNodes()) {
-            if (WidgetNode.isGroupable(n.type) && n.groupName != null
+            // 只收集单选框：复选框一旦进 ButtonGroup 就不能多选了
+            if (WidgetNode.usesButtonGroup(n.type) && n.groupName != null
                     && !n.groupName.trim().isEmpty()) {
                 set.add(n.groupName.trim());
             }
@@ -215,7 +216,8 @@ public class CodeGenerator {
             return out;
         }
         for (WidgetNode n : model.allNodes()) {
-            if (WidgetNode.isGroupable(n.type) && g.equals(
+            // 同样只认单选框，复选框不参与 ButtonGroup
+            if (WidgetNode.usesButtonGroup(n.type) && g.equals(
                     n.groupName == null ? "" : n.groupName.trim())) {
                 out.add(n);
             }
@@ -244,6 +246,7 @@ public class CodeGenerator {
     }
 
     private void emitConstructor() {
+        emitSafeFontHelpers();
         line("public " + model.className + "() {");
         indent++;
         line("initComponents();");
@@ -540,6 +543,56 @@ public class CodeGenerator {
      * 字体（family/size/style 任一非默认）、颜色、对齐。
      * 全部未配置时**不产生任何代码**，与没有这个功能时完全一致。
      */
+    /** 是否有控件需要"取当前字体"的兜底逻辑 */
+    private boolean needsSafeFont() {
+        for (WidgetNode n : model.allNodes()) {
+            com.swingbuilder.model.TextStyle ts = n.textStyle;
+            if (ts != null && ts.hasFont()
+                    && (ts.fontFamily == null || ts.fontFamily.isEmpty()
+                    || ts.fontSize <= 0)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 生成两个安全取字体的静态方法。
+     * <p>
+     * 只有真的用到时才生成，避免给不需要的项目塞多余代码。
+     * 逻辑：先看控件自己的字体，为空则回退到 UIManager 的默认字体，
+     * 再为空则用硬编码的兜底值——三层保证不会 NPE。
+     */
+    private void emitSafeFontHelpers() {
+        if (!needsSafeFont()) {
+            return;
+        }
+        line("private static String fontFamilyOf(javax.swing.JComponent c) {");
+        indent++;
+        line("java.awt.Font f = c.getFont();");
+        line("if (f == null) {");
+        indent++;
+        line("f = UIManager.getFont(\"Label.font\");");
+        indent--;
+        line("}");
+        line("return f != null ? f.getName() : \"Dialog\";");
+        indent--;
+        line("}");
+        blank();
+        line("private static int fontSizeOf(javax.swing.JComponent c) {");
+        indent++;
+        line("java.awt.Font f = c.getFont();");
+        line("if (f == null) {");
+        indent++;
+        line("f = UIManager.getFont(\"Label.font\");");
+        indent--;
+        line("}");
+        line("return f != null ? f.getSize() : 12;");
+        indent--;
+        line("}");
+        blank();
+    }
+
     private void emitTextStyle(WidgetNode node, String var) {
         com.swingbuilder.model.TextStyle ts = node.textStyle;
         if (ts == null || ts.isEmpty()) {
@@ -547,15 +600,19 @@ public class CodeGenerator {
         }
 
         // ---- 字体：三项要一起给出，因为 Font 是一个整体对象。
-        // 用户只改了字号时，字体名与样式位取当前默认值，
-        // 否则会用 null 字体名生成非法代码。
+        // 用户只改了字号时，字体名与字号取"当前默认值"。
+        //
+        // 这里不能直接写 var.getFont().getName()：某些控件或某些 L&F 下
+        // getFont() 可能返回 null（UI 尚未初始化、自定义组件等），
+        // 那样 initComponents() 会抛 NPE 并中断，整个界面空白 ——
+        // 表现为"默认字体不显示"。所以统一走一个安全取值方法。
         if (ts.hasFont()) {
             String family = (ts.fontFamily == null || ts.fontFamily.isEmpty())
-                    ? var + ".getFont().getName()"
+                    ? safeFontFamily(var)
                     : "\"" + escFont(ts.fontFamily) + "\"";
             String size = ts.fontSize > 0
                     ? String.valueOf(ts.fontSize)
-                    : var + ".getFont().getSize()";
+                    : safeFontSize(var);
             line(var + ".setFont(new Font(" + family
                     + ", " + fontStyleCode(ts) + ", " + size + "));");
         }
@@ -570,6 +627,22 @@ public class CodeGenerator {
         if (ts.hasAlign() && supportsAlign(node.type)) {
             line(var + ".setHorizontalAlignment(" + alignCode(ts.align) + ");");
         }
+    }
+
+    /**
+     * 生成"取控件当前字体名"的安全表达式。
+     * <p>
+     * 生成的是带兜底的调用，而不是裸的 {@code c.getFont().getName()}：
+     * 后者在 getFont() 返回 null 时会 NPE，导致 initComponents() 中断、
+     * 界面渲染不出来（用户看到的"默认字体不显示"）。
+     */
+    private static String safeFontFamily(String var) {
+        return "fontFamilyOf(" + var + ")";
+    }
+
+    /** 生成"取控件当前字号"的安全表达式 */
+    private static String safeFontSize(String var) {
+        return "fontSizeOf(" + var + ")";
     }
 
     /** 生成 Font 样式常量表达式 */

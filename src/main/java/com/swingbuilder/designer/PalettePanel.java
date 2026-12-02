@@ -156,12 +156,15 @@ public class PalettePanel extends JPanel {
                                             .GroupDialog.suggestGroup(
                                                     canvas.getModel(),
                                                     spec.type);
+                                    // 只列出同类型的组：单选管互斥、
+                                    // 复选只是归类，两类混在一起会误导
                                     touched = com.swingbuilder.ide
                                             .GroupDialog.edit(canvas, node,
                                                     com.swingbuilder.ide
                                                             .GroupDialog
-                                                            .collectGroups(
-                                                                    canvas.getModel()));
+                                                            .collectGroupsFor(
+                                                                    canvas.getModel(),
+                                                                    spec.type));
                                 } else if (com.swingbuilder.model.WidgetNode
                                         .supportsItems(spec.type)) {
                                     // 下拉框/列表/表：需要预置条目内容，

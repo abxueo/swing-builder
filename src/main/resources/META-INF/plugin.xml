@@ -2,7 +2,7 @@
 <idea-plugin>
     <id>com.swingbuilder.designer</id>
     <name>Swing Builder</name>
-    <version>1.3.13</version>
+    <version>1.3.14</version>
     <vendor url="https://github.com/abxueo/swing-builder">Swing Builder contributors</vendor>
 
     <description><![CDATA[
@@ -66,6 +66,15 @@
           "工具/AI" 位置一致），也顺带挂到主工具栏便于随时点。
           AiMenuAction 会激活工具窗口并切到 "AI" 页。
         -->
+        <!-- 手动选择设计文件打开：自动识别只在切换编辑器时触发，
+             且要求文件在项目内；这里给一个主动入口 -->
+        <action id="SwingBuilder.OpenDesignFile"
+                class="com.swingbuilder.ide.OpenDesignFileAction"
+                text="打开设计文件…"
+                description="从磁盘选择一个 Swing Builder 设计文件并打开">
+            <add-to-group group-id="ToolsMenu" anchor="before" relative-to-action="SwingBuilder.AiMenu"/>
+        </action>
+
         <action id="SwingBuilder.AiMenu"
                 class="com.swingbuilder.ide.AiMenuAction"
                 text="Swing Builder AI"

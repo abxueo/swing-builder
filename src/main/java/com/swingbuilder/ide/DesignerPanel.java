@@ -180,6 +180,34 @@ public class DesignerPanel extends JPanel {
         autoBtn.addActionListener(e -> autoArrange());
         bar.add(autoBtn);
 
+        JButton openBtn = new JButton("打开文件…");
+        openBtn.setToolTipText("从磁盘选择设计文件，或把普通 Swing 源码识别为设计文件");
+        openBtn.addActionListener(e -> {
+            com.intellij.openapi.fileChooser.FileChooserDescriptor desc =
+                    new com.intellij.openapi.fileChooser.FileChooserDescriptor(
+                            true, false, false, false, false, false);
+            desc.setTitle("打开 Swing Builder 设计文件");
+            com.intellij.openapi.vfs.VirtualFile f =
+                    com.intellij.openapi.fileChooser.FileChooser.chooseFile(
+                            desc, project, null);
+            if (f == null) {
+                return;
+            }
+            com.swingbuilder.ide.DesignerService svc =
+                    com.swingbuilder.ide.DesignerService.getInstance(project);
+            if (!svc.tryOpen(f)) {
+                int go = com.intellij.openapi.ui.Messages.showYesNoDialog(
+                        project,
+                        "这个文件里没有设计数据。要把它识别为设计文件吗？",
+                        "不是设计文件", "识别它", "取消",
+                        com.intellij.openapi.ui.Messages.getQuestionIcon());
+                if (go == com.intellij.openapi.ui.Messages.YES) {
+                    svc.importAsForm(f);
+                }
+            }
+        });
+        bar.add(openBtn);
+
         JButton reloadBtn = new JButton("重新载入");
         reloadBtn.setToolTipText("从磁盘重新读取设计数据，丢弃内存中的未保存改动");
         reloadBtn.addActionListener(e -> reloadFromFile());
@@ -301,6 +329,11 @@ public class DesignerPanel extends JPanel {
         });
         generateTimer.setRepeats(false);
         generateTimer.start();
+    }
+
+    /** 立即生成并写回（供"识别为设计文件"后补写设计数据用） */
+    public void requestGenerate() {
+        doGenerate();
     }
 
     private void doGenerate() {

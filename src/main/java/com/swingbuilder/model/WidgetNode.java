@@ -77,6 +77,19 @@ public class WidgetNode {
         return "JRadioButton".equals(type) || "JCheckBox".equals(type);
     }
 
+    /**
+     * 是否靠 ButtonGroup 实现互斥。
+     * <p>
+     * <b>只有单选框是。</b> 复选框绝不能加进 ButtonGroup——ButtonGroup
+     * 会把组内成员强制变成"只能选一个"，复选框就失去多选能力了。
+     * <p>
+     * 复选框仍然可以设置组名，但那只是逻辑上的归类（方便识别和整组操作），
+     * 不会生成任何 ButtonGroup 代码。
+     */
+    public static boolean usesButtonGroup(String type) {
+        return "JRadioButton".equals(type);
+    }
+
     // ---------------------------------------------------------- 按钮组
 
     /**

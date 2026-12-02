@@ -79,8 +79,11 @@ public class TextStyleTest {
         String code1 = CodeGenerator.generateFullFile(m1);
         check("生成 setFont", code1.contains("titleLabel.setFont("), "");
         check("含字号 20", code1.contains("20"), "");
-        check("字体名用当前默认",
-                code1.contains("titleLabel.getFont().getName()"), "");
+        // 改成走兜底方法：裸的 getFont().getName() 在 getFont() 为 null
+        // 时会 NPE，导致界面渲染不出来（"默认字体不显示"）
+        check("字体名走安全兜底（不再裸调 getFont）",
+                code1.contains("fontFamilyOf(titleLabel)")
+                        && !code1.contains("titleLabel.getFont().getName()"), "");
         check("样式位为 PLAIN", code1.contains("Font.PLAIN"), "");
 
         System.out.println("\n=== 4. 字体名生效 ===");

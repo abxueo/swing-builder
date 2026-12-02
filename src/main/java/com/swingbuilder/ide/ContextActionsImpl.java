@@ -253,7 +253,8 @@ class ContextActionsImpl implements ContextMenuBuilder.Actions {
             return;
         }
         FormModel m = model();
-        if (GroupDialog.edit(canvas, node, GroupDialog.collectGroups(m))) {
+        if (GroupDialog.edit(canvas, node,
+                GroupDialog.collectGroupsFor(m, node.type))) {
             changed();
             canvas.repaint();
         }

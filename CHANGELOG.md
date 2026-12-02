@@ -7,6 +7,81 @@ GitHub 上的 [Releases](../../releases) 页面也会同步对应的版本说明
 
 ---
 
+## [1.3.14] - 2026-12-02
+
+### 修复：复选框不能多选
+
+上一版把单选框和复选框一起塞进了 ButtonGroup，结果复选框也被强制互斥了
+——勾一个另一个自动取消。
+
+原因在 Swing 本身：`ButtonGroup` 对成员一视同仁，不论单选还是复选，
+加进去就变成"只能选一个"。所以**复选框绝不能进 ButtonGroup**。
+
+现在只有单选框生成 `ButtonGroup`；复选框的组名只作为逻辑归类，
+不产生任何互斥代码，勾选行为完全独立。
+
+画布上也用颜色区分：单选框分组是蓝色（受互斥约束），
+复选框分组是绿色（仅归类，仍可多选）。
+
+### 修复：默认字体可能不显示
+
+生成的代码里，只改字号、不改字体名时写的是 `控件.getFont().getName()`。
+问题在于 `getFont()` 并非永远非空——UI 尚未初始化、自定义组件、
+某些 Look and Feel 下都可能返回 `null`，那时 `.getName()` 直接抛
+`NullPointerException`，`initComponents()` 中断，整个界面渲染不出来。
+表现就是"默认字体不显示""界面一片空白"。
+
+现在改为生成两个兜底方法，三层取值保证不会 NPE：
+
+```java
+private static String fontFamilyOf(JComponent c) {
+    Font f = c.getFont();
+    if (f == null) f = UIManager.getFont("Label.font");
+    return f != null ? f.getName() : "Dialog";
+}
+```
+
+只有当真的需要"取当前字体"时才生成这两个方法，不需要的项目不多一行代码。
+
+### 新增：文件选择与源码识别
+
+**打开文件…**（工具栏按钮，也在 Tools 菜单里）：从磁盘挑一个设计文件打开。
+之前只能靠"切换到某个编辑器"被动识别，而且要求文件在项目内。
+
+**识别为设计文件**：如果选中的 .java 里没有设计数据，会提示是否识别它。
+识别器会从普通 Swing 源码里反推控件树：
+
+| 能识别 | 说明 |
+|---|---|
+| 字段声明 | `private JButton okButton;`（含泛型 `JComboBox<String>`） |
+| 实例化 | `okButton = new JButton();` |
+| 文字 | `setText` / `setTitle` |
+| 坐标尺寸 | `setBounds(x, y, w, h)` / `setPreferredSize` |
+| 容器归属 | `mainPanel.add(okButton)`，据此建树 |
+| 布局 | BorderLayout / FlowLayout / GridLayout / GridBag / Box / Card |
+| 选项内容 | `new JComboBox<>(new String[]{"甲", "乙"})` |
+| 类名与包名 | 从 class 声明与 package 读 |
+
+识别后立刻把设计数据补写进文件，下次打开就能自动进设计视图。
+
+**局限**（写在代码注释里，避免误判）：不处理循环里动态创建的控件，
+布局管理器算出的实际坐标也拿不到——只记录 `setBounds` 的值，
+没有坐标的控件之后可用「整理布局」重新排。
+
+### 验证
+
+- 新增 `Fix3Test`，38 项：复选框多选行为（真实 Swing 组件验证）、
+  字体兜底、源码识别（标准写法 / 含选项 / 空文件 / 无控件）
+- 对比测试：故意把复选框加进 ButtonGroup，验证它确实会被强制互斥
+  ——证明修复方向正确
+- 真实 IDEA 环境 14 项
+- 全量 25 个测试无回归
+
+修正 `TextStyleTest` 里一条过期断言：原断言检查生成代码含
+`getFont().getName()`，而那个写法正是本次要消除的 NPE 隐患。
+
+---
+
 ## [1.3.13] - 2026-12-02
 
 ### 修复：单选框和复选框拉出来只有一个，且无法互斥

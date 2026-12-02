@@ -58,31 +58,68 @@ public final class DesignerService {
                 });
     }
 
-    /** 若文件是 Swing Builder 窗体（含模型注释块），则载入设计器 */
-    public void tryOpen(VirtualFile file) {
+    /**
+     * 若文件是 Swing Builder 窗体（含模型注释块），则载入设计器。
+     *
+     * @return 是否成功载入（false 表示不是设计文件或载入失败）
+     */
+    public boolean tryOpen(VirtualFile file) {
         if (panel == null || file == null || file.isDirectory()) {
-            return;
+            return false;
         }
         if (!"java".equalsIgnoreCase(file.getExtension())) {
-            return;
+            return false;
         }
         String text;
         try {
-            text = new String(file.contentsToByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+            text = new String(file.contentsToByteArray(),
+                    java.nio.charset.StandardCharsets.UTF_8);
         } catch (Exception e) {
-            return;
+            return false;
         }
         if (!text.contains(ModelSerializer.MODEL_BEGIN)) {
-            return;
+            return false;
         }
         String base = file.getNameWithoutExtension();
         FormModel m = ModelSerializer.fromSource(text, base);
         if (m == null) {
-            return;
+            return false;
         }
         currentFile = file;
         panel.bindFile(file, m);
         showToolWindow();
+        return true;
+    }
+
+    /**
+     * 把已有的普通 Swing 源码「识别」为设计文件。
+     * <p>
+     * 场景：用户手上有以前写的 Swing 界面（或别的工具生成的），
+     * 里面没有设计数据标记，但结构是标准的 initComponents 风格。
+     * 这个方法从源码里反推出控件树，转成设计模型，
+     * 之后就能继续可视化编辑，并把设计数据写回文件。
+     */
+    public void importAsForm(VirtualFile file) {
+        if (panel == null || file == null) {
+            return;
+        }
+        String text;
+        try {
+            text = new String(file.contentsToByteArray(),
+                    java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return;
+        }
+        FormModel model = SwingSourceImporter.parse(text,
+                file.getNameWithoutExtension());
+        if (model == null) {
+            return;
+        }
+        currentFile = file;
+        panel.bindFile(file, model);
+        showToolWindow();
+        // 立刻写回：把设计数据标记补进文件，下次打开就能自动识别
+        panel.requestGenerate();
     }
 
     /** 新建窗体后主动绑定 */

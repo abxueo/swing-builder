@@ -47,8 +47,10 @@ public final class GroupDialog extends JDialog {
         root.setBorder(new EmptyBorder(12, 14, 12, 14));
 
         // ---------- 标题
-        JLabel title = new JLabel("JRadioButton".equals(node.type)
-                ? "单选框需要分组才能互斥：" : "把这个复选框加入哪个组：");
+        boolean radio = WidgetNode.usesButtonGroup(node.type);
+        JLabel title = new JLabel(radio
+                ? "单选框需要分组才能互斥："
+                : "复选框归入哪一组（不影响多选）：");
         title.setFont(title.getFont().deriveFont(Font.BOLD, 12.5f));
         root.add(title, BorderLayout.NORTH);
 
@@ -164,9 +166,12 @@ public final class GroupDialog extends JDialog {
     private void refreshHint(WidgetNode node, List<String> allGroups) {
         Object sel = groupCombo.getSelectedItem();
         String g = sel == null ? "" : sel.toString();
+        boolean radio = WidgetNode.usesButtonGroup(node.type);
         if (NONE_LABEL.equals(g)) {
             membersLabel.setText("当前：不属于任何组");
-            hint.setText("不分组时，多个单选框可以同时选中——通常不是你想要的。");
+            hint.setText(radio
+                    ? "不分组时，多个单选框可以同时选中——通常不是你想要的。"
+                    : "复选框本来就能多选，不分组也可以正常使用。");
             return;
         }
         // 统计该组已有成员（不含自己）
@@ -178,10 +183,12 @@ public final class GroupDialog extends JDialog {
             }
         }
         membersLabel.setText("当前组：" + g);
-        if (count == -1) {
-            hint.setText("加入「" + g + "」后，它和该组的其它按钮将共享同一个 ButtonGroup。");
+        if (radio) {
+            hint.setText("加入「" + g + "」后，它和该组的其它单选框共享同一个"
+                    + " ButtonGroup，因此只能选一个。");
         } else {
-            hint.setText("「" + g + "」是新建组，之后拖出的按钮选同一个组就会互斥。");
+            hint.setText("复选框只会被记为「" + g + "」组，"
+                    + "仍然可以各自独立勾选，不会互斥。");
         }
     }
 
@@ -230,6 +237,27 @@ public final class GroupDialog extends JDialog {
     }
 
     /**
+     * 收集与指定控件同类型的已有组。
+     * <p>
+     * 单选框只需看单选框的组，复选框只需看复选框的组——
+     * 两类组的含义不同（一个管互斥，一个只是归类），混在一起会误导。
+     */
+    public static List<String> collectGroupsFor(
+            com.swingbuilder.model.FormModel m, String type) {
+        LinkedHashSet<String> set = new LinkedHashSet<>();
+        if (m != null) {
+            for (WidgetNode n : m.allNodes()) {
+                if (n.type != null && n.type.equals(type)
+                        && n.groupName != null
+                        && !n.groupName.trim().isEmpty()) {
+                    set.add(n.groupName.trim());
+                }
+            }
+        }
+        return new ArrayList<>(set);
+    }
+
+    /**
      * 为新拖出的按钮推荐一个组名。
      * <p>
      * 规则：如果同类型控件已有组，默认沿用最近那个组——
@@ -238,10 +266,21 @@ public final class GroupDialog extends JDialog {
      */
     public static String suggestGroup(com.swingbuilder.model.FormModel m,
                                      String type) {
-        List<String> groups = collectGroups(m);
-        if (!groups.isEmpty()) {
-            return groups.get(groups.size() - 1);
+        // 只在同类型控件里找"最近用过的组"：
+        // 单选框的组和复选框的组语义不同，不该互相沿用
+        String last = "";
+        if (m != null) {
+            for (WidgetNode n : m.allNodes()) {
+                if (n.type != null && n.type.equals(type)
+                        && n.groupName != null
+                        && !n.groupName.trim().isEmpty()) {
+                    last = n.groupName.trim();
+                }
+            }
         }
-        return "JRadioButton".equals(type) ? "radioGroup1" : "checkGroup1";
+        if (!last.isEmpty()) {
+            return last;
+        }
+        return WidgetNode.usesButtonGroup(type) ? "radioGroup1" : "checkGroup1";
     }
 }

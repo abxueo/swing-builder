@@ -1280,9 +1280,13 @@ public class DesignerCanvas extends JPanel {
                 String grp = node.groupName == null ? "" : node.groupName.trim();
                 boolean ungrouped = grp.isEmpty();
                 if (ungrouped && radio) {
+                    // 未分组的单选框不互斥，标橙提醒
                     g2.setColor(new Color(220, 140, 40));
                 } else if (!ungrouped) {
-                    g2.setColor(new Color(52, 120, 190));
+                    // 单选=蓝色（受 ButtonGroup 约束）；
+                    // 复选=绿色（仅归类，仍可多选），颜色区分避免误解
+                    g2.setColor(radio ? new Color(52, 120, 190)
+                            : new Color(60, 150, 110));
                 } else {
                     g2.setColor(new Color(100, 115, 135));
                 }
@@ -1299,9 +1303,11 @@ public class DesignerCanvas extends JPanel {
                     int tw2 = fm2.stringWidth(tag);
                     int tx2 = x + w - tw2 - 4;
                     int ty2 = y + 10;
-                    g2.setColor(new Color(52, 120, 190, 60));
+                    g2.setColor(radio ? new Color(52, 120, 190, 60)
+                            : new Color(60, 150, 110, 60));
                     g2.fillRoundRect(tx2 - 3, ty2 - 8, tw2 + 6, 11, 5, 5);
-                    g2.setColor(new Color(40, 90, 150));
+                    g2.setColor(radio ? new Color(40, 90, 150)
+                            : new Color(40, 115, 85));
                     g2.drawString(tag, tx2, ty2);
                 }
                 return;
