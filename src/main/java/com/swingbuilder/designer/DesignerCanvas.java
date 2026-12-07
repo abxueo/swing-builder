@@ -65,6 +65,10 @@ public class DesignerCanvas extends JPanel {
 
     // 移动状态
     private boolean moving = false;
+    /** 本次拖动是否处于布局管理器下（决定移动语义） */
+    private boolean managedDrag = false;
+    /** 布局拖动前的子控件顺序，落空时用于还原 */
+    private java.util.List<WidgetNode> managedOriginalOrder;
     private Point moveStart;
     private Point moveOrigin;
 
@@ -294,11 +298,23 @@ public class DesignerCanvas extends JPanel {
                 WidgetNode hitNode = hitTest(p);
                 setSelected(hitNode);
 
-                // 3) 仅当父容器是 null 布局时才允许自由拖动
-                if (hitNode != null && hitNode != model.root && canFreeLayout(hitNode)) {
+                // 3) 允许拖动。
+                //
+                //    null 布局：自由拖动，直接改坐标。
+                //    布局管理器：也能拖，但语义是"按布局规则重排"——
+                //    比如 BorderLayout 拖到顶部就进 NORTH，
+                //    顺序布局拖过邻居就交换次序。位置始终由布局决定，
+                //    用户拖的是"想要的位置"，插件负责翻译成布局约束。
+                if (hitNode != null && hitNode != model.root) {
                     moving = true;
                     moveStart = p;
                     moveOrigin = localOffset(hitNode);
+                    managedDrag = isLayoutManaged(hitNode);
+                    if (managedDrag) {
+                        managedOriginalOrder =
+                                new java.util.ArrayList<>(
+                                        model.parentOf(hitNode).children);
+                    }
                 }
             }
 
@@ -307,6 +323,8 @@ public class DesignerCanvas extends JPanel {
                 boolean changed = (dragHandle != 0 || moving);
                 dragHandle = 0;
                 moving = false;
+                managedDrag = false;
+                managedOriginalOrder = null;
                 guideLines = null;
                 setCursor(Cursor.getDefaultCursor());
                 if (changed) {
@@ -322,10 +340,17 @@ public class DesignerCanvas extends JPanel {
                 if (selected != null && canFreeLayout(selected)) {
                     int h = hitHandle(e.getPoint());
                     setCursor(Cursor.getPredefinedCursor(cursorFor(h)));
-                } else if (selected != null && !canFreeLayout(selected) && isLayoutManaged(selected)) {
-                    setCursor(Cursor.getPredefinedCursor(Cursor.DEFAULT_CURSOR));
                 } else {
-                    setCursor(Cursor.getDefaultCursor());
+                    // 布局管理器下的控件同样可以拖：显示移动光标，
+                    // 让用户知道"能拖，只是会按布局重排"。
+                    // 之前这里显示默认光标，等于暗示"不能拖"。
+                    WidgetNode hit = hitTest(e.getPoint());
+                    if (hit != null && hit != model.root) {
+                        setCursor(Cursor.getPredefinedCursor(
+                                Cursor.MOVE_CURSOR));
+                    } else {
+                        setCursor(Cursor.getDefaultCursor());
+                    }
                 }
             }
 
@@ -337,7 +362,11 @@ public class DesignerCanvas extends JPanel {
                 if (dragHandle != 0 && selected != null) {
                     applyResize(e.getPoint());
                 } else if (moving && selected != null) {
-                    applyMove(e.getPoint());
+                    if (managedDrag) {
+                        applyManagedMove(e.getPoint());
+                    } else {
+                        applyMove(e.getPoint());
+                    }
                 }
             }
         });
@@ -606,6 +635,181 @@ public class DesignerCanvas extends JPanel {
      * 拖动移动：网格吸附 + 兄弟控件对齐吸附 + 父容器边界钳制。
      * 调用前已保证父容器是 null 布局。
      */
+    /**
+     * 布局管理器下的拖动：把"拖到哪"翻译成"布局约束怎么变"。
+     * <p>
+     * 位置始终由布局决定，这里不改坐标，只改约束/次序：
+     * <ul>
+     *   <li><b>BorderLayout</b>：按落点在父容器中的相对位置判定区域
+     *       （上→NORTH、下→SOUTH、左→WEST、右→EAST、中→CENTER）。
+     *       若目标区域已被别的控件占用，两者互换——用户看到的是
+     *       "被拖的控件到了这个位置"，符合直觉。</li>
+     *   <li><b>GridLayout / BoxLayout / FlowLayout</b>：按落点与兄弟控件的
+     *       中心距离排序，拖动相当于调整顺序，位置由布局重新排布。</li>
+     *   <li><b>GridBagLayout</b>：按落点换算格坐标。</li>
+     *   <li><b>CardLayout</b>：只能切换显示哪张卡，拖动不改约束。</li>
+     * </ul>
+     */
+    private void applyManagedMove(Point p) {
+        if (selected == null) {
+            return;
+        }
+        WidgetNode parent = model.parentOf(selected);
+        if (parent == null) {
+            return;
+        }
+        String layout = parent.layout == null ? "null" : parent.layout;
+        Rectangle pr = absRect(parent);
+
+        switch (layout) {
+            case "BorderLayout": {
+                String region = guessBorderRegion(pr, p);
+                if (!region.equals(selected.constraint)) {
+                    // 目标区域已有控件 → 互换，避免两个控件抢同一个槽位
+                    WidgetNode occupant = null;
+                    for (WidgetNode c : parent.children) {
+                        if (c != selected && region.equals(c.constraint)) {
+                            occupant = c;
+                            break;
+                        }
+                    }
+                    String old = selected.constraint;
+                    selected.constraint = region;
+                    if (occupant != null) {
+                        occupant.constraint = old;
+                    }
+                    invalidateLayoutCache();
+                    repaint();
+                }
+                return;
+            }
+            case "GridBagLayout": {
+                int cols = Math.max(1, parent.gridCols);
+                // 落点在父容器内的比例 → 行列
+                double fx = pr.width <= 0 ? 0
+                        : (double) (p.x - pr.x) / pr.width;
+                double fy = pr.height <= 0 ? 0
+                        : (double) (p.y - pr.y) / pr.height;
+                int rows = Math.max(1,
+                        (int) Math.ceil(parent.children.size() / (double) cols));
+                int cx = clampInt((int) Math.floor(fx * cols), 0, cols - 1);
+                int cy = clampInt((int) Math.floor(fy * rows), 0, rows - 1);
+
+                // 目标格子若被占用，两者交换，保证一格一控件
+                WidgetNode occupant = null;
+                for (WidgetNode c : parent.children) {
+                    if (c != selected && c.gridX == cx && c.gridY == cy) {
+                        occupant = c;
+                        break;
+                    }
+                }
+                int ox = selected.gridX;
+                int oy = selected.gridY;
+                selected.gridX = cx;
+                selected.gridY = cy;
+                if (occupant != null) {
+                    occupant.gridX = ox;
+                    occupant.gridY = oy;
+                }
+                invalidateLayoutCache();
+                repaint();
+                return;
+            }
+            case "GridLayout":
+            case "BoxLayout":
+            case "FlowLayout": {
+                reorderByDropPoint(parent, p);
+                return;
+            }
+            default:
+                // CardLayout 等：位置不由几何决定，拖动只提示
+                return;
+        }
+    }
+
+    /**
+     * 顺序型布局（Grid / Box / Flow）的拖动重排。
+     * <p>
+     * 做法：把落点换算成"插到第几位"，然后调整 children 顺序。
+     * 位置仍由布局管理器算，用户看到的是控件换了个位置。
+     */
+    private void reorderByDropPoint(WidgetNode parent, Point p) {
+        java.util.List<WidgetNode> kids = parent.children;
+        if (kids.size() < 2) {
+            return;
+        }
+        // 各兄弟当前的实际位置
+        java.util.Map<WidgetNode, Rectangle> rects =
+                LayoutSimulator.computeChildren(parent);
+        if (rects.isEmpty()) {
+            return;
+        }
+
+        // 找到落点最接近的兄弟（中心距离）
+        WidgetNode nearest = null;
+        double best = Double.MAX_VALUE;
+        for (WidgetNode c : kids) {
+            if (c == selected) {
+                continue;
+            }
+            Rectangle r = rects.get(c);
+            if (r == null) {
+                continue;
+            }
+            double cx = r.getCenterX();
+            double cy = r.getCenterY();
+            double d = (cx - p.x) * (cx - p.x) + (cy - p.y) * (cy - p.y);
+            if (d < best) {
+                best = d;
+                nearest = c;
+            }
+        }
+        if (nearest == null) {
+            return;
+        }
+
+        int from = kids.indexOf(selected);
+        int to = kids.indexOf(nearest);
+        if (from < 0 || to < 0 || from == to) {
+            return;
+        }
+        kids.remove(from);
+        // 移除后 to 可能前移
+        if (from < to) {
+            to--;
+        }
+        // 判定插到目标的哪一侧。不同布局的排布方向不一样：
+        //   FlowLayout：从左往右，比 x 即可
+        //   BoxLayout ：可能是横也可能是竖，两项都比
+        //   GridLayout：二维网格，要按行列判断——落在目标格右下侧就插到后面
+        Rectangle tr = rects.get(nearest);
+        String lay = parent.layout == null ? "null" : parent.layout;
+        boolean after;
+        if (tr == null) {
+            after = true;
+        } else if ("FlowLayout".equals(lay)) {
+            after = p.x > tr.getCenterX();
+        } else if ("BoxLayout".equals(lay)) {
+            // 横向 Box 看 x，纵向看 y；两者任一明显靠后即算后续
+            after = p.x > tr.getCenterX() || p.y > tr.getCenterY();
+        } else {
+            // GridLayout：先比行，同一行再比列
+            if (Math.abs(p.y - tr.getCenterY()) > tr.height / 2.0) {
+                after = p.y > tr.getCenterY();
+            } else {
+                after = p.x > tr.getCenterX();
+            }
+        }
+        kids.add(after ? to + 1 : to, selected);
+
+        invalidateLayoutCache();
+        repaint();
+    }
+
+    private static int clampInt(int v, int lo, int hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+
     private void applyMove(Point p) {
         if (selected == null) {
             return;

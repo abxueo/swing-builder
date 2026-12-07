@@ -840,12 +840,30 @@ public class PropertyPanel extends JPanel {
             layoutHint.setText("属于父容器「" + parent.name + "」");
         }
 
-        // 几何可编辑性只取决于父容器的布局
+        // 几何可编辑性取决于父容器的布局。
+        //
+        // 布局管理器下 X/Y 由布局算出来，手填会被下一次布局覆盖，
+        // 所以仍然禁用；但要给出明确说明，否则用户以为插件坏了。
+        // 画布上这些控件是可以拖的——拖动会翻译成布局约束的变化。
         if (parent == null) {
             setGeometryEditable(true);
         } else {
             String pl = parent.layout == null ? "null" : parent.layout;
-            setGeometryEditable("null".equals(pl));
+            boolean free = "null".equals(pl);
+            setGeometryEditable(free);
+            if (!free) {
+                xField.setToolTipText("位置由「" + pl
+                        + "」决定；请在画布上拖动控件，会自动换算成布局位置");
+                yField.setToolTipText("位置由「" + pl
+                        + "」决定；请在画布上拖动控件，会自动换算成布局位置");
+                wField.setToolTipText("尺寸由「" + pl + "」决定");
+                hField.setToolTipText("尺寸由「" + pl + "」决定");
+            } else {
+                xField.setToolTipText(null);
+                yField.setToolTipText(null);
+                wField.setToolTipText(null);
+                hField.setToolTipText(null);
+            }
         }
     }
 
