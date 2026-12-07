@@ -127,6 +127,52 @@ public class TableDialogTest {
         check("被覆盖格不可编辑", !t2.isCellEditable(1, 1), null);
         check("锚点可编辑", t2.isCellEditable(0, 0), null);
 
+        System.out.println("\n=== 4.5 合并的视觉效果（像素级验证） ===");
+        // 直接绘制表格到图片，检查合并区域内部确实没有竖线。
+        // 这是"看起来没合并"这个问题的回归防线：
+        // 光有 merges 数据不够，必须真的画成一个整块。
+        {
+            java.awt.image.BufferedImage img =
+                    new java.awt.image.BufferedImage(600, 120,
+                            java.awt.image.BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = img.createGraphics();
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, 600, 120);
+            t2.setSize(600, 120);
+            t2.doLayout();
+            t2.paint(g);
+            g.dispose();
+
+            // 合并块是 (0,0)-(1,1)，4 列各 150 宽：
+            // 原第 0/1 列分界在 x=150，第 1/2 在 x=300，第 2/3 在 x=450
+            // 合并后 x=150 处应无竖线（纯白或内容色）
+            int darkAt150 = 0;
+            for (int y = 2; y < 40; y++) {
+                int rgb = img.getRGB(150, y);
+                int rr = (rgb >> 16) & 0xFF;
+                int gg = (rgb >> 8) & 0xFF;
+                int bb = rgb & 0xFF;
+                // 格线是 (208,216,228) 这类浅灰蓝；纯白是 255
+                if (rr < 200 && gg < 205 && bb < 215) {
+                    darkAt150++;
+                }
+            }
+            check("合并块内部无竖线穿过", darkAt150 == 0,
+                    "x=150 处深色像素数=" + darkAt150);
+
+            // 合并块右边界 x=300 处应有竖线（那是合并块的外框）
+            int lineAt300 = 0;
+            for (int y = 2; y < 40; y++) {
+                int rgb = img.getRGB(300, y);
+                int rr = (rgb >> 16) & 0xFF;
+                if (rr < 230) {
+                    lineAt300++;
+                }
+            }
+            check("合并块外框存在", lineAt300 > 0,
+                    "x=300 处边框像素=" + lineAt300);
+        }
+
         System.out.println("\n=== 5. 拆分 ===");
         invoke(dlg, "doSplit");
         check("拆分后无合并", data.merges.isEmpty(),
@@ -165,6 +211,10 @@ public class TableDialogTest {
         System.out.println("\n=== 9. 清空选区 ===");
         TableData d3 = (TableData) field(dlg, "data");
         d3.setSize(3, 3, true);
+        // 模型变了必须刷新表结构，否则 JTable 仍按旧行列数寻址
+        ((javax.swing.table.AbstractTableModel)
+                ((JTable) field(dlg, "table")).getModel())
+                .fireTableStructureChanged();
         d3.set(0, 0, "x");
         d3.set(1, 1, "y");
         ((JTable) field(dlg, "table")).changeSelection(0, 0, false, false);

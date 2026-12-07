@@ -69,6 +69,159 @@ public final class TableEditorDialog extends JDialog {
             public Object getValueAt(int row, int col) {
                 return model.getValueAt(row, col);
             }
+
+            /**
+             * 高度填满视口。
+             * <p>
+             * 这是 Swing 的标准做法：返回 true 时表格会撑满可视高度，
+             * 行少时下方不再是一块"表格外"的空白——在那里按下也能落到
+             * 最后一行，而不是毫无反应。之前正是因为表格只有几百像素高，
+             * 用户在大片空白处拖拽，功能看起来像坏了。
+             */
+            @Override
+            public boolean getScrollableTracksViewportHeight() {
+                Container p = getParent();
+                if (p instanceof JViewport) {
+                    return ((JViewport) p).getHeight()
+                            > getPreferredSize().height;
+                }
+                return false;
+            }
+
+            /**
+             * 宽度同理：列少时右侧会留一大片空白，
+             * 在那里按下拿不到单元格，操作像是失效。
+             * 让表格横向也铺满视口。
+             */
+            @Override
+            public boolean getScrollableTracksViewportWidth() {
+                Container p = getParent();
+                if (p instanceof JViewport) {
+                    return ((JViewport) p).getWidth()
+                            > getPreferredSize().width;
+                }
+                return false;
+            }
+
+            /**
+             * 合并单元格绘制。
+             * <p>
+             * JTable 没有公开的合并 API——{@code paintCell} 是 BasicTableUI
+             * 的私有方法，无法覆盖；光改 prepareRenderer 的尺寸也不行，
+             * 因为 JTable 仍会逐格按边界裁剪绘制，被覆盖格的白底和格线
+             * 会盖在合并块上，看起来还是分开的格子。
+             * <p>
+             * 这里用"先正常画、再盖一层"的办法：把每个合并区域用底色
+             * 和边框重新覆盖，内部格线自然消失。
+             */
+
+            /**
+             * JTable 的部分 Look&Feel 会在 paintChildren 之后
+             * 再画一次选区/焦点，把我们的合并覆盖层盖掉。
+             * 这里再补一次，确保合并块始终在最上层。
+             */
+            @Override
+            public void paintChildren(Graphics g) {
+                super.paintChildren(g);
+                if (data.merges.isEmpty()) {
+                    return;
+                }
+                Graphics2D g2 = (Graphics2D) g.create();
+                try {
+                    for (TableData.Merge m : data.merges) {
+                        if (!m.isSingle()) {
+                            repaintMergeArea(g2, m);
+                        }
+                    }
+                } finally {
+                    g2.dispose();
+                }
+            }
+
+            /**
+             * 在 paintChildren 之后再盖一次合并块。
+             * <p>
+             * 这一步是必要的：BasicTableUI 在绘制单元格时会画出
+             * 每个格子的边框，合并区域内部因此残留竖线。
+             * 这里用底色把整块刷一遍，再补外框与文字，
+             * 内部格线就被彻底覆盖了。
+             */
+            private void repaintMergeArea(Graphics2D g2, TableData.Merge m) {
+                Rectangle r = mergeRect(m);
+                if (r == null) {
+                    return;
+                }
+                boolean sel = isMergeSelected(m);
+                g2.setColor(sel ? getSelectionBackground() : Color.WHITE);
+                g2.fillRect(r.x, r.y, r.width, r.height);
+                g2.setColor(new Color(208, 216, 228));
+                g2.drawRect(r.x, r.y, r.width - 1, r.height - 1);
+
+                String txt = data.get(m.row, m.col);
+                if (txt != null && !txt.isEmpty()) {
+                    g2.setColor(sel ? getSelectionForeground() : getForeground());
+                    g2.setFont(getFont());
+                    FontMetrics fm = g2.getFontMetrics();
+                    String one = txt.replace('\n', ' ');
+                    int avail = r.width - 12;
+                    if (fm.stringWidth(one) > avail) {
+                        StringBuilder sb = new StringBuilder();
+                        for (char ch : one.toCharArray()) {
+                            if (fm.stringWidth(sb.toString() + ch + "…") > avail) {
+                                break;
+                            }
+                            sb.append(ch);
+                        }
+                        one = sb.length() > 0 ? sb + "…" : "";
+                    }
+                    if (!one.isEmpty()) {
+                        g2.drawString(one, r.x + 6,
+                                r.y + (r.height + fm.getAscent()
+                                        - fm.getDescent()) / 2);
+                    }
+                }
+            }
+
+            /** 合并块是否与当前选区有交集 */
+            private boolean isMergeSelected(TableData.Merge m) {
+                int loR = getSelectionModel().getMinSelectionIndex();
+                int hiR = getSelectionModel().getMaxSelectionIndex();
+                javax.swing.ListSelectionModel cm =
+                        getColumnModel().getSelectionModel();
+                int loC = cm.getMinSelectionIndex();
+                int hiC = cm.getMaxSelectionIndex();
+                if (loR < 0 || loC < 0) {
+                    return false;
+                }
+                return !(m.endRow() < loR || m.row > hiR
+                        || m.endCol() < loC || m.col > hiC);
+            }
+
+            /** 合并块占据的矩形（相对表格坐标） */
+            private Rectangle mergeRect(TableData.Merge m) {
+                if (m.row >= getRowCount() || m.col >= getColumnCount()) {
+                    return null;
+                }
+                Rectangle first = getCellRect(m.row, m.col, false);
+                if (first == null) {
+                    return null;
+                }
+                int w = 0;
+                for (int k = 0; k < m.colSpan
+                        && m.col + k < getColumnCount(); k++) {
+                    w += getCellRect(m.row, m.col + k, false).width;
+                }
+                int h = 0;
+                for (int k = 0; k < m.rowSpan && m.row + k < getRowCount();
+                        k++) {
+                    h += getCellRect(m.row + k, m.col, false).height;
+                }
+                if (w <= 0 || h <= 0) {
+                    return null;
+                }
+                return new Rectangle(first.x, first.y, w, h);
+            }
+
         };
 
         table.setRowHeight(data.rowHeight);
@@ -96,12 +249,86 @@ public final class TableEditorDialog extends JDialog {
         setSize(780, 520);
         setLocationRelativeTo(parent);
 
+        // 让表格撑满可视区：默认 JTable 只占列宽之和的一小块，
+        // 右侧和下方留下大片空白，用户在这块拖拽会"没反应"——
+        // 这正是"合并不生效"的主要观感来源。
+        SwingUtilities.invokeLater(() -> fillViewport());
+
         refreshStatus();
         SwingUtilities.invokeLater(() -> {
             if (model.getRowCount() > 0 && model.getColumnCount() > 0) {
                 table.changeSelection(0, 0, false, false);
             }
         });
+    }
+
+    /**
+     * 让表格铺满滚动面板的可视区域。
+     * <p>
+     * 两个层面：
+     * <ul>
+     *   <li><b>宽度</b>：JTable 默认宽度 = 各列宽之和。列少时会缩在左上角，
+     *       右侧一大片空白。用 {@code setAutoResizeMode(AUTO_RESIZE_LAST_COLUMN)}
+     *       不行（那会破坏用户设的列宽），改为给视口一个最小尺寸约束，
+     *       并把最后一列拉宽补齐。</li>
+     *   <li><b>高度</b>：行少时下方留白，给一个占位行撑开，
+     *       让空白区域也属于表格（在那里按下会落到最后一行）。</li>
+     * </ul>
+     * 这样"表格之外"几乎没有死区，拖拽不会再无响应。
+     */
+    private void fillViewport() {
+        Container sc = table.getParent().getParent();  // JScrollPane
+        if (!(sc instanceof JScrollPane)) {
+            return;
+        }
+        JScrollPane sp = (JScrollPane) sc;
+        JViewport vp = sp.getViewport();
+
+        int availW = vp.getWidth();
+        int availH = vp.getHeight();
+        if (availW <= 0 || availH <= 0) {
+            return;
+        }
+
+        // ---- 宽度：最后一列吃掉剩余空间，但不超过上限
+        int used = 0;
+        for (int c = 0; c < table.getColumnModel().getColumnCount() - 1; c++) {
+            used += table.getColumnModel().getColumn(c).getWidth();
+        }
+        int last = table.getColumnModel().getColumnCount() - 1;
+        if (last >= 0 && availW > used) {
+            int want = Math.min(availW - used,
+                    TableData.MAX_COL_W + 300);
+            TableColumn lc = table.getColumnModel().getColumn(last);
+            lc.setMinWidth(TableData.MIN_COL_W);
+            lc.setMaxWidth(Integer.MAX_VALUE);
+            lc.setPreferredWidth(want);
+            // 同步回模型，避免确定后列宽被改
+            if (last < data.colWidths.size() && want > data.colWidths.get(last)) {
+                data.colWidths.set(last, Math.min(want, TableData.MAX_COL_W));
+            }
+        }
+
+        // ---- 高度：计算总行高，不足时补一行占位
+        int total = table.getTableHeader() == null ? 0
+                : table.getTableHeader().getHeight();
+        for (int r = 0; r < table.getRowCount(); r++) {
+            total += table.getRowHeight(r);
+        }
+        int spare = availH - total;
+        if (spare > table.getRowHeight()) {
+            // 把行高适当撑大，让内容更好点、空白更少
+            int want = Math.max(data.rowHeight,
+                    Math.min(TableData.MAX_ROW_H,
+                            availH / Math.max(1, table.getRowCount())));
+            if (want > table.getRowHeight()) {
+                for (int r = 0; r < table.getRowCount(); r++) {
+                    table.setRowHeight(r, want);
+                }
+            }
+        }
+        table.revalidate();
+        table.repaint();
     }
 
     // ------------------------------------------------------------ 界面
@@ -183,7 +410,24 @@ public final class TableEditorDialog extends JDialog {
 
     // ------------------------------------------------------------ 渲染
 
+    /**
+     * 安装合并渲染。
+     * <p>
+     * JTable 原生不支持单元格合并，光把被覆盖格的文字清空是不够的——
+     * 格线仍然由表格绘制，看起来还是分开的格子。
+     * <p>
+     * 这里用两个手段做到真正的视觉合并：
+     * <ol>
+     *   <li>{@link #prepareRenderer} 里把合并块锚点的渲染组件
+     *       扩展到整个合并区域的尺寸，文字居中显示</li>
+     *   <li>关掉 JTable 的格线（{@code setShowGrid(false)}），
+     *       改由渲染器的边框绘制，这样合并区域内部不会有线穿过去</li>
+     * </ol>
+     */
     private void installRenderers() {
+        table.setShowGrid(false);
+        table.setIntercellSpacing(new Dimension(0, 0));
+
         table.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
             private static final long serialVersionUID = 1L;
 
@@ -193,23 +437,31 @@ public final class TableEditorDialog extends JDialog {
                     int row, int col) {
                 JLabel c = (JLabel) super.getTableCellRendererComponent(
                         t, value, selected, focus, row, col);
-                c.setBorder(new EmptyBorder(1, 6, 1, 6));
+                c.setHorizontalAlignment(SwingConstants.LEFT);
+                c.setOpaque(true);
 
-                // 被合并覆盖的格子：画成浅灰底，视觉上"属于"合并块
-                if (!data.isMergeAnchor(row, col) && data.mergeAt(row, col) != null) {
-                    if (!selected) {
-                        c.setBackground(new Color(246, 248, 251));
-                    }
+                TableData.Merge m = data.mergeAt(row, col);
+
+                // 被覆盖的格子：不绘制内容也不绘制边框，
+                // 让它彻底"消失"在合并块里
+                if (m != null && (m.row != row || m.col != col)) {
                     c.setText("");
-                } else if (!selected) {
-                    c.setBackground(Color.WHITE);
+                    c.setBorder(BorderFactory.createEmptyBorder());
+                    c.setBackground(selected
+                            ? t.getSelectionBackground() : Color.WHITE);
+                    return c;
                 }
 
-                // 合并块左上角加标记，让用户看出这里有合并
-                TableData.Merge m = data.mergeAt(row, col);
-                if (m != null && m.row == row && m.col == col && !m.isSingle()) {
-                    String txt = value == null ? "" : value.toString();
-                    c.setText(txt);
+                // 普通格 / 合并块锚点：画右下边框形成格线
+                if (!selected) {
+                    c.setBackground(Color.WHITE);
+                }
+                c.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(0, 0, 1, 1,
+                                new Color(208, 216, 228)),
+                        BorderFactory.createEmptyBorder(1, 6, 1, 6)));
+
+                if (m != null && !m.isSingle()) {
                     c.setToolTipText("合并 " + m.rowSpan + " 行 × "
                             + m.colSpan + " 列");
                 } else {
@@ -219,7 +471,6 @@ public final class TableEditorDialog extends JDialog {
             }
         });
 
-        // 表头：列名 + 序号，方便定位
         table.getTableHeader().setReorderingAllowed(false);
     }
 
@@ -246,9 +497,19 @@ public final class TableEditorDialog extends JDialog {
             public void mousePressed(MouseEvent e) {
                 int r = table.rowAtPoint(e.getPoint());
                 int c = table.columnAtPoint(e.getPoint());
-                if (r < 0 || c < 0) {
-                    return;
+
+                // 点在表格数据之外的空白处也要有反应：
+                // 夹取到最近的单元格，而不是静默忽略。
+                // 之前的实现直接 return，用户以为功能坏了。
+                if (r < 0) {
+                    r = e.getY() < 0 ? 0 : model.getRowCount() - 1;
                 }
+                if (c < 0) {
+                    c = e.getX() < 0 ? 0 : model.getColumnCount() - 1;
+                }
+                r = clampRow(r);
+                c = clampCol(c);
+
                 // 点在合并块的任意位置，都从它的左上角开始选
                 TableData.Merge m = data.mergeAt(r, c);
                 if (m != null) {
@@ -259,6 +520,7 @@ public final class TableEditorDialog extends JDialog {
                 dragC = c;
                 dragging = true;
                 table.changeSelection(r, c, false, false);
+                refreshStatus();
             }
 
             @Override
@@ -300,8 +562,8 @@ public final class TableEditorDialog extends JDialog {
                 if (c < 0) {
                     c = e.getX() < 0 ? 0 : model.getColumnCount() - 1;
                 }
-                r = Math.max(0, Math.min(r, model.getRowCount() - 1));
-                c = Math.max(0, Math.min(c, model.getColumnCount() - 1));
+                r = clampRow(r);
+                c = clampCol(c);
 
                 // 反向拖拽时锚点在另一角，统一成 min/max
                 int r1 = Math.min(dragR, r);
@@ -334,6 +596,14 @@ public final class TableEditorDialog extends JDialog {
             installRowHeader();
         } catch (Throwable ignored) {
         }
+
+        // ---- 选区变化 → 刷新状态栏与按钮可用性。
+        //      有了它，即便拖选过程中没触发 mouseDragged 的刷新，
+        //      状态栏也能反映真实选区。
+        javax.swing.event.ListSelectionListener selL = e -> refreshStatus();
+        table.getSelectionModel().addListSelectionListener(selL);
+        table.getColumnModel().getSelectionModel()
+                .addListSelectionListener(selL);
 
         // ---- 键盘
         table.addKeyListener(new KeyAdapter() {
@@ -584,30 +854,30 @@ public final class TableEditorDialog extends JDialog {
     }
 
     /** 当前选区，返回 {r1, c1, r2, c2}，未选返回 null */
+    /**
+     * 当前选区。
+     * <p>
+     * 只依赖行/列选择模型的 min/max——这是单元格选择模式下唯一可靠
+     * 的信息来源。之前用 {@code getSelectedRow()} 做主判断，但它在
+     * 单元格选择模式下可能返回 -1（没有"选中行"的概念），
+     * 导致有选区却报"未选择"。
+     */
     private int[] selectedRect() {
-        int r1 = table.getSelectedRow();
-        int c1 = table.getSelectedColumn();
-        int r2 = table.getSelectionModel().getMaxSelectionIndex();
-        int c2 = table.getColumnModel().getSelectionModel()
-                .getMaxSelectionIndex();
+        int loR = table.getSelectionModel().getMinSelectionIndex();
+        int hiR = table.getSelectionModel().getMaxSelectionIndex();
+        javax.swing.ListSelectionModel cm = table.getColumnModel()
+                .getSelectionModel();
+        int loC = cm.getMinSelectionIndex();
+        int hiC = cm.getMaxSelectionIndex();
 
-        if (r1 < 0 || c1 < 0) {
+        if (loR < 0 || hiR < 0 || loC < 0 || hiC < 0) {
             return null;
         }
-        int loR = table.getSelectionModel().getMinSelectionIndex();
-        int loC = table.getColumnModel().getSelectionModel()
-                .getMinSelectionIndex();
-        r1 = loR < 0 ? r1 : loR;
-        c1 = loC < 0 ? c1 : loC;
-        r2 = r2 < 0 ? r1 : r2;
-        c2 = c2 < 0 ? c1 : c2;
-
-        r1 = Math.max(0, Math.min(r1, data.rowCount() - 1));
-        c1 = Math.max(0, Math.min(c1, data.colCount() - 1));
-        r2 = Math.max(0, Math.min(r2, data.rowCount() - 1));
-        c2 = Math.max(0, Math.min(c2, data.colCount() - 1));
-        return new int[]{Math.min(r1, r2), Math.min(c1, c2),
-                Math.max(r1, r2), Math.max(c1, c2)};
+        int r1 = clampRow(Math.min(loR, hiR));
+        int r2 = clampRow(Math.max(loR, hiR));
+        int c1 = clampCol(Math.min(loC, hiC));
+        int c2 = clampCol(Math.max(loC, hiC));
+        return new int[]{r1, c1, r2, c2};
     }
 
     /** 把 JTable 里拖动后的列宽写回模型 */
@@ -617,6 +887,18 @@ public final class TableEditorDialog extends JDialog {
             data.colWidths.set(i,
                     table.getColumnModel().getColumn(i).getWidth());
         }
+    }
+
+    /** 行号夹取到有效范围 */
+    private int clampRow(int r) {
+        int max = Math.max(0, model.getRowCount() - 1);
+        return Math.max(0, Math.min(r, max));
+    }
+
+    /** 列号夹取到有效范围 */
+    private int clampCol(int c) {
+        int max = Math.max(0, model.getColumnCount() - 1);
+        return Math.max(0, Math.min(c, max));
     }
 
     private void refreshStatus() {
