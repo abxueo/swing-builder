@@ -139,17 +139,17 @@ public class Fix3Test {
         check("不再直接用 getFont().getName()",
                 !code3.contains(".getFont().getName()"),
                 "裸调用在 getFont() 为 null 时 NPE");
-        check("改用 fontFamilyOf 兜底",
-                code3.contains("fontFamilyOf(lbl)"), null);
+        check("改用 safeFont 兜底",
+                code3.contains("safeFont(lbl"), null);
         check("生成兜底方法",
-                code3.contains("private static String fontFamilyOf("), null);
+                code3.contains("private static java.awt.Font safeFont("), null);
         check("兜底方法含 UIManager 回退",
                 code3.contains("UIManager.getFont(\"Label.font\")"), null);
         check("含最终硬编码兜底",
                 code3.contains("\"Dialog\""), null);
         check("带兜底的代码可编译", compiles(code3, "T3"), null);
 
-        System.out.println("\n=== 7. 不需要兜底时不生成多余方法 ===");
+        System.out.println("\n=== 7. 完全没配字体时不生成多余方法 ===");
         FormModel m4 = model();
         WidgetNode l4 = new WidgetNode("JLabel", "l4");
         l4.text = "x";
@@ -157,13 +157,29 @@ public class Fix3Test {
         l4.y = 10;
         l4.w = 100;
         l4.h = 30;
-        // 明确指定字体名和字号，无需兜底
-        l4.textStyle.fontFamily = "Serif";
-        l4.textStyle.fontSize = 16;
+        // 不设任何字体属性：这时不该生成 safeFont
         m4.root.children.add(l4);
         String code4 = CodeGenerator.generateFullFile(m4);
-        check("不生成 fontFamilyOf",
-                !code4.contains("private static String fontFamilyOf("), null);
+        check("无字体配置时不生成 safeFont",
+                !code4.contains("private static java.awt.Font safeFont("), null);
+        check("无字体配置时不生成 setFont",
+                !code4.contains("setFont("), null);
+
+        // 指定了字体名也要生成 safeFont：需要做中文可显示性检查，
+        // 否则 Arial 这类西文字体在中文环境下会画成方块
+        FormModel m4b = model();
+        WidgetNode l4b = new WidgetNode("JLabel", "l4b");
+        l4b.text = "x";
+        l4b.x = 10;
+        l4b.y = 10;
+        l4b.w = 100;
+        l4b.h = 30;
+        l4b.textStyle.fontFamily = "Arial";
+        l4b.textStyle.fontSize = 16;
+        m4b.root.children.add(l4b);
+        String code4b = CodeGenerator.generateFullFile(m4b);
+        check("指定西文字体也生成 safeFont（做中文检查）",
+                code4b.contains("private static java.awt.Font safeFont("), null);
 
         System.out.println("\n=== 8. 源码识别：标准 Swing 写法 ===");
         String src = "package demo;\n"

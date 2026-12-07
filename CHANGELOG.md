@@ -7,6 +7,66 @@ GitHub 上的 [Releases](../../releases) 页面也会同步对应的版本说明
 
 ---
 
+## [1.3.16] - 2026-12-07
+
+### 修复：换电脑/换 JDK 后中文显示成方块
+
+现象与定位过程：
+
+问题不是"字体不显示"，而是**文字变成了方块 □□□**。逐字体实测后发现，
+`Arial`、`Times New Roman`、`Courier New`、`Verdana`、`Tahoma`
+这些西文字体**本身不含中文字形**（`canDisplay('中')` 返回 false）。
+它们恰好都在插件的字体下拉列表里，选中后生成
+`new Font("Arial", ...)`，中文就画成了方块。
+
+本机不出现是因为该系统装了中文字体映射；换一台机器、
+或换一个 JDK（字体回退策略不同）就暴露了。
+
+### 现在的做法
+
+所有 `setFont` 调用统一走一个生成的 `safeFont` 方法，它做三件事：
+
+1. **中文可显示性检查**：`canDisplay('中')` 不通过就回退
+2. **回退顺序**：先试原字体的族名映射 → 再试中文字体候选
+   （微软雅黑 / 宋体 / 黑体 / 苹方 / Noto CJK / 文泉驿）→ 最后 Dialog
+3. **返回 `FontUIResource`**：Swing 的字体约定，部分 L&F 只认这个类型
+
+生成效果：
+
+```java
+lbl.setFont(safeFont(lbl, "Arial", Font.PLAIN, 18));
+```
+
+运行时 `Arial` 会自动换成微软雅黑，字号与粗斜体全部保留。
+
+### 兼容性覆盖
+
+| 环境 | 回退目标 |
+|---|---|
+| Windows | Microsoft YaHei / SimSun / SimHei |
+| macOS | PingFang SC / Hiragino Sans GB |
+| Linux | Noto Sans CJK SC / WenQuanYi Micro Hei |
+| 全平台兜底 | 逻辑字体 SansSerif / Dialog（自带中文回退） |
+
+不配字体的项目不生成这个方法，代码量与以前一致。
+
+### 已验证
+
+逐字体实测（编译并运行生成的代码）：
+
+```
+Arial            -> 微软雅黑   中文正常
+Times New Roman  -> 微软雅黑   中文正常
+Courier New      -> 微软雅黑   中文正常
+Verdana          -> 微软雅黑   中文正常
+Tahoma           -> 微软雅黑   中文正常
+Serif/Monospaced -> 保持原样   中文正常
+```
+
+新增 `FontCompatTest` 27 项，真实 IDEA 环境 12 项，全量 27 个测试无回归。
+
+---
+
 ## [1.3.15] - 2026-12-02
 
 ### 修复：所有控件都无法调整字号

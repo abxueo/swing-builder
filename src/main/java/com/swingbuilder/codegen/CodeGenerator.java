@@ -545,11 +545,11 @@ public class CodeGenerator {
      */
     /** 是否有控件需要"取当前字体"的兜底逻辑 */
     private boolean needsSafeFont() {
+        // 只要有任何控件配了字体相关属性，就需要 safeFont
+        // （即便字体名和字号都写了，也要过"中文能否显示"这一关）
         for (WidgetNode n : model.allNodes()) {
             com.swingbuilder.model.TextStyle ts = n.textStyle;
-            if (ts != null && ts.hasFont()
-                    && (ts.fontFamily == null || ts.fontFamily.isEmpty()
-                    || ts.fontSize <= 0)) {
+            if (ts != null && ts.hasFont()) {
                 return true;
             }
         }
@@ -563,31 +563,95 @@ public class CodeGenerator {
      * 逻辑：先看控件自己的字体，为空则回退到 UIManager 的默认字体，
      * 再为空则用硬编码的兜底值——三层保证不会 NPE。
      */
+    /**
+     * 生成一个统一的字体构造方法，供所有 setFont 调用。
+     * <p>
+     * 解决三类跨机器问题：
+     * <ol>
+     *   <li><b>中文变方块</b>：字体名可能指向 Arial / Times New Roman
+     *       这类不含中文字形的西文字体。方法内会用 {@code canDisplay('中')}
+     *       实测，不行就回退到系统的中文字体。</li>
+     *   <li><b>字体名不存在</b>：换一台机器没有该字体时，回退到逻辑字体
+     *       Dialog（带中文回退）。</li>
+     *   <li><b>取不到默认字体</b>：控件或 UIManager 的字体为 null 时给出
+     *       硬兜底，避免 NPE 中断界面初始化。</li>
+     * </ol>
+     * 返回 {@code FontUIResource} 而非普通 Font —— 这是 Swing 的字体约定，
+     * 某些 Look and Feel 只认这个类型。
+     */
     private void emitSafeFontHelpers() {
         if (!needsSafeFont()) {
             return;
         }
-        line("private static String fontFamilyOf(javax.swing.JComponent c) {");
+        line("/**");
+        line(" * 构造一个安全可用的字体。");
+        line(" *");
+        line(" * @param c      目标控件，用于取「当前字体」作为默认");
+        line(" * @param family 期望的字体名，null 表示沿用控件当前字体");
+        line(" * @param style  字形（Font.PLAIN / BOLD / ITALIC 及组合）");
+        line(" * @param size   字号，<=0 表示沿用当前字号");
+        line(" */");
+        line("private static java.awt.Font safeFont(javax.swing.JComponent c,");
+        line("        String family, int style, int size) {");
         indent++;
-        line("java.awt.Font f = c.getFont();");
-        line("if (f == null) {");
+        line("java.awt.Font cur = c.getFont();");
+        line("if (cur == null) {");
         indent++;
-        line("f = UIManager.getFont(\"Label.font\");");
+        line("cur = UIManager.getFont(\"Label.font\");");
         indent--;
         line("}");
-        line("return f != null ? f.getName() : \"Dialog\";");
+        line("String fam = (family != null && !family.isEmpty())");
+        line("        ? family");
+        line("        : (cur != null ? cur.getName() : \"Dialog\");");
+        line("int sz = size > 0 ? size : (cur != null ? cur.getSize() : 12);");
+        line("java.awt.Font f = new java.awt.Font(fam, style, sz);");
+        // 关键：字体显示不了中文时回退
+        line("if (!f.canDisplay('中')) {");
+        indent++;
+        line("f = new java.awt.Font(fallbackChineseFamily(fam), style, sz);");
+        indent--;
+        line("}");
+        line("return new javax.swing.plaf.FontUIResource(f);");
         indent--;
         line("}");
         blank();
-        line("private static int fontSizeOf(javax.swing.JComponent c) {");
+        line("/**");
+        line(" * 找一个能显示中文的字体名。");
+        line(" *");
+        line(" * 优先用原字体的族名（Arial 在部分系统上族名会映射到");
+        line(" * 带中文的替代字体），不行再逐个试常见中文字体，");
+        line(" * 最后退回带中文回退的逻辑字体 Dialog。");
+        line(" */");
+        line("private static String fallbackChineseFamily(String preferred) {");
         indent++;
-        line("java.awt.Font f = c.getFont();");
-        line("if (f == null) {");
+        line("java.awt.Font probe = new java.awt.Font(preferred,");
+        line("        java.awt.Font.PLAIN, 12);");
+        line("String family = probe.getFamily();");
+        line("if (!family.equals(preferred)");
+        line("        && new java.awt.Font(family, java.awt.Font.PLAIN, 12)");
+        line("                .canDisplay('中')) {");
         indent++;
-        line("f = UIManager.getFont(\"Label.font\");");
+        line("return family;");
         indent--;
         line("}");
-        line("return f != null ? f.getSize() : 12;");
+        line("String[] candidates = {");
+        line("    \"Microsoft YaHei\", \"SimSun\", \"SimHei\",");
+        line("    \"PingFang SC\", \"Hiragino Sans GB\",");
+        line("    \"Noto Sans CJK SC\", \"WenQuanYi Micro Hei\",");
+        line("    \"SansSerif\", \"Dialog\"");
+        line("};");
+        line("for (String name : candidates) {");
+        indent++;
+        line("java.awt.Font f = new java.awt.Font(name,");
+        line("        java.awt.Font.PLAIN, 12);");
+        line("if (f.canDisplay('中')) {");
+        indent++;
+        line("return name;");
+        indent--;
+        line("}");
+        indent--;
+        line("}");
+        line("return \"Dialog\";");
         indent--;
         line("}");
         blank();
@@ -607,13 +671,19 @@ public class CodeGenerator {
         // 那样 initComponents() 会抛 NPE 并中断，整个界面空白 ——
         // 表现为"默认字体不显示"。所以统一走一个安全取值方法。
         if (ts.hasFont()) {
+            // 统一走 safeFont：它负责
+            //   1. 字体名留空时取控件当前字体
+            //   2. 该字体显示不了中文时，回退到能显示中文的字体
+            //   3. 返回 FontUIResource，符合 Swing 的字体约定
+            // 直接 new Font("Arial", ...) 在中文环境下会画出方块，
+            // 这在换一台机器/换一个 JDK 后尤其容易暴露。
             String family = (ts.fontFamily == null || ts.fontFamily.isEmpty())
-                    ? safeFontFamily(var)
+                    ? "null"
                     : "\"" + escFont(ts.fontFamily) + "\"";
             String size = ts.fontSize > 0
                     ? String.valueOf(ts.fontSize)
-                    : safeFontSize(var);
-            line(var + ".setFont(new Font(" + family
+                    : "-1";
+            line(var + ".setFont(safeFont(" + var + ", " + family
                     + ", " + fontStyleCode(ts) + ", " + size + "));");
         }
 
