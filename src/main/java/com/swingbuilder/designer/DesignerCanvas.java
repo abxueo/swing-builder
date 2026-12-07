@@ -138,13 +138,20 @@ public class DesignerCanvas extends JPanel {
         repaint();
     }
 
-    /** 画布内内容的绘制原点（留边距） */
+    /**
+     * 画布内内容的绘制原点。
+     * <p>
+     * 必须为 0。这里原本是 1，想给根面板留 1px 的视觉边距，但 absRect()
+     * 同时被"绘制"和"坐标换算"两处使用：绘制时多这 1px 无伤大雅，
+     * 坐标换算时却会把偏移写进 node.x/node.y，造成运行时控件整体偏移——
+     * 表现在"拖进去的位置和跑出来不一致"。统一归零，消除这个矛盾。
+     */
     private int originX() {
-        return 1;
+        return 0;
     }
 
     private int originY() {
-        return 1;
+        return 0;
     }
 
     // ---------------------------------------------------------- 绝对坐标
@@ -891,8 +898,25 @@ public class DesignerCanvas extends JPanel {
         boolean freeParent = "null".equals(parent.layout == null ? "null" : parent.layout);
 
         if (freeParent) {
-            int lx = p.x - parentAbs.x;
-            int ly = p.y - parentAbs.y;
+            // 用"父容器内容坐标"算偏移，不能用画布绝对坐标。
+            // absRect() 里包含 originX()/originY()（画布给根面板留的
+            // 视觉边框，1px），直接相减会把这点偏移写进 node.x/node.y；
+            // 而运行时根面板位于 (0,0)，画布上看到的和跑出来的就对不上。
+            // 这里把画布偏移减回去，只保留父容器自身的偏移。
+            // 换算成"父容器内容坐标"。
+            //
+            // absRect() 返回的是画布坐标，其中给根面板加了 originX/originY
+            // 的视觉偏移（画布上 1px 的边框）。但生成代码里根面板就在 (0,0)，
+            // 若直接拿画布坐标相减，这点偏移会被写进 node.x/node.y，
+            // 导致"画布上看到的位置"与"运行时实际位置"不一致。
+            //
+            // 抵消方式：先还原到内容坐标，再减去父容器自身的局部位置。
+            // 父容器若是根节点，其局部位置恒为 0。
+            Rectangle parentLocal = (parent == model.root)
+                    ? new Rectangle(0, 0, parent.w, parent.h)
+                    : localRectIn(model.parentOf(parent), parent);
+            int lx = p.x - originX() - parentLocal.x;
+            int ly = p.y - originY() - parentLocal.y;
             // 让控件视觉居中于光标
             lx -= node.w / 2;
             ly -= node.h / 2;

@@ -85,8 +85,11 @@ public class LogicTest {
         canvas.repaint();
 
         Rectangle pr = canvas.absRect(panel);
-        eq("面板绝对 x", pr.x, 101);   // origin 1 + 100
-        eq("面板绝对 y", pr.y, 61);
+        // 画布 origin 已归零：绝对坐标就是纯粹的容器内坐标。
+        // 之前这里断言 101/61，是把画布的 1px 视觉偏移也算进了坐标，
+        // 那个偏移正是"拖进去的位置与运行时不符"的根源。
+        eq("面板绝对 x", pr.x, 100);
+        eq("面板绝对 y", pr.y, 60);
 
         // 落点在面板内部
         Point inPanel = new Point(screen.x + pr.x + 100, screen.y + pr.y + 80);
@@ -111,8 +114,9 @@ public class LogicTest {
         canvas.repaint();
 
         Rectangle dr = canvas.absRect(deep);
-        eq("深层绝对 x", dr.x, 1 + 100 + 20);
-        eq("深层绝对 y", dr.y, 1 + 60 + 30);
+        // 同理归零：120 = 100(面板) + 20(子控件)
+        eq("深层绝对 x", dr.x, 120);
+        eq("深层绝对 y", dr.y, 90);
 
         Point inDeep = new Point(screen.x + dr.x + 50, screen.y + dr.y + 40);
         WidgetNode tf = canvas.dropWidget(WidgetSpec.of("JTextField"), inDeep);
