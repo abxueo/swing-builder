@@ -1365,15 +1365,29 @@ public class DesignerCanvas extends JPanel {
             java.awt.FontMetrics fm = g2.getFontMetrics();
             int tw = fm.stringWidth(text);
 
-            // 水平对齐：默认居中，与旧行为一致
+            // 水平对齐。
+            //
+            // 用户没指定时不能一律居中——各 Swing 组件的默认值本来就不同：
+            //   JLabel / JCheckBox / JRadioButton / JTextField → LEADING（靠左）
+            //   JButton / JToggleButton                        → CENTER（居中）
+            // 之前统一按居中画，导致"画布上文字居中、跑出来靠左"，
+            // 看起来像位置错了。
             String align = ts.align == null ? "" : ts.align;
+            if (align.isEmpty()) {
+                align = defaultAlignOf(node.type);
+            }
+            // 勾选类控件（单选/复选）前面有个圆点或方框，
+            // 文字必须让开它的宽度，否则会叠在一起。
+            int textInset = ("JRadioButton".equals(node.type)
+                    || "JCheckBox".equals(node.type)) ? 18 : 4;
+
             int tx;
             if ("left".equals(align)) {
-                tx = r.x + 4;
+                tx = r.x + textInset;
             } else if ("right".equals(align)) {
                 tx = r.x + r.width - tw - 4;
             } else {
-                tx = r.x + Math.max(4, (r.width - tw) / 2);
+                tx = r.x + Math.max(textInset, (r.width - tw) / 2);
             }
             int ty = r.y + (r.height + fm.getAscent()) / 2 - 2;
 
@@ -1382,6 +1396,35 @@ public class DesignerCanvas extends JPanel {
             g2.clipRect(r.x + 1, r.y + 1, Math.max(1, r.width - 2), Math.max(1, r.height - 2));
             g2.drawString(text, tx, ty);
             g2.setClip(old);
+        }
+    }
+
+    /**
+     * 各控件默认的水平对齐方式，用于画布预览。
+     * <p>
+     * 必须与 Swing 的真实默认值一致，否则画布上看到的位置和运行时不一样。
+     * 依据实测（system Look and Feel）：
+     * <ul>
+     *   <li>按钮类 → 居中（SwingConstants.CENTER）</li>
+     *   <li>文本类、勾选类 → 靠左（SwingConstants.LEADING）</li>
+     * </ul>
+     */
+    private static String defaultAlignOf(String type) {
+        if (type == null) {
+            return "center";
+        }
+        switch (type) {
+            case "JButton":
+            case "JToggleButton":
+                return "center";
+            case "JLabel":
+            case "JCheckBox":
+            case "JRadioButton":
+            case "JTextField":
+                return "left";
+            default:
+                // 其它控件保持居中，与旧行为一致
+                return "center";
         }
     }
 
@@ -1419,6 +1462,14 @@ public class DesignerCanvas extends JPanel {
                 g2.setColor(new Color(160, 172, 190));
                 g2.drawRect(x, y, w, h);
                 return;
+
+            case "JLabel": {
+                // 标签运行时不透明、无边框，画布上也不该画白底和方框，
+                // 否则看见一个框、跑出来只有文字，像是两个东西
+                g2.setColor(new Color(200, 210, 224, 70));
+                g2.drawRect(x, y, w, h);
+                return;
+            }
 
             case "JButton":
             case "JToggleButton": {
