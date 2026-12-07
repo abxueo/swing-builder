@@ -119,6 +119,22 @@ public class WidgetNode {
     }
 
     /**
+     * 表格数据（仅 JTable 使用）。
+     * <p>
+     * JTable 需要的不只是"列名"，还有真实的单元格数据、列宽、行高
+     * 以及合并区域。都放在这里，避免给其它控件塞无关字段。
+     * <p>
+     * 为 null 表示"未配置表格数据"，此时按旧的 items（列名）方式生成，
+     * 保证老项目代码不变。
+     */
+    public TableData table;
+
+    /** 该表格是否已配置真实数据 */
+    public boolean hasTableData() {
+        return "JTable".equals(type) && table != null && table.isUsable();
+    }
+
+    /**
      * 下拉框/列表/表等的选项内容。
      * <p>
      * JComboBox、JList、JTable（第一列）、JRadioButton 组等需要预先给出
@@ -209,6 +225,9 @@ public class WidgetNode {
         n.gridWeightY = gridWeightY;
         n.groupName = groupName;
         n.items.addAll(items);
+        if (table != null) {
+            n.table = table.copy();
+        }
         n.events.addAll(events);
         for (java.util.Map.Entry<String, List<String>> e : eventKeys.entrySet()) {
             n.eventKeys.put(e.getKey(), new ArrayList<>(e.getValue()));

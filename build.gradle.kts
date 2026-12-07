@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.swingbuilder"
-version = "1.3.16"
+version = "1.3.17"
 
 repositories {
     mavenCentral()

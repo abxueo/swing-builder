@@ -930,6 +930,139 @@ public class DesignerCanvas extends JPanel {
         return node;
     }
 
+    /**
+     * 按真实数据绘制表格预览：表头、格线、合并块、单元格文字。
+     * <p>
+     * 列宽用模型里存的值，行高统一取值，与生成代码时的 setPreferredWidth
+     * 一致——所见即所得比较重要，用户调了列宽应该立刻看到。
+     */
+    private void paintTablePreview(java.awt.Graphics2D g2,
+                                   WidgetNode node, int x, int y,
+                                   int w, int h) {
+        com.swingbuilder.model.TableData t = node.table;
+        int nCols = t.colCount();
+        int nRows = t.rowCount();
+        if (nCols <= 0 || nRows <= 0) {
+            return;
+        }
+
+        // 列宽按可用宽度等比缩放，避免预览超出控件框
+        int totalW = 0;
+        for (int c = 0; c < nCols; c++) {
+            totalW += t.colWidths.get(c);
+        }
+        double scale = totalW > 0 ? (double) w / totalW : 1.0;
+        int[] cw = new int[nCols];
+        int acc = 0;
+        for (int c = 0; c < nCols; c++) {
+            cw[c] = (int) Math.round(t.colWidths.get(c) * scale);
+            acc += cw[c];
+        }
+        // 抹平取整误差，保证右边界对齐
+        if (nCols > 0 && acc != w) {
+            cw[nCols - 1] += (w - acc);
+        }
+
+        int rowH = t.rowHeight;
+        int headH = Math.min(rowH, Math.max(14, rowH));
+
+        // 表头
+        g2.setColor(new Color(235, 239, 245));
+        g2.fillRect(x, y, w, headH);
+
+        // 单元格文字
+        java.awt.Font oldFont = g2.getFont();
+        g2.setFont(oldFont.deriveFont(java.awt.Font.PLAIN, 9.5f));
+        java.awt.FontMetrics fm = g2.getFontMetrics();
+
+        int cy = y + headH;
+        for (int r = 0; r < nRows && cy < y + h; r++) {
+            int cx = x;
+            for (int c = 0; c < nCols && cx < x + w; c++) {
+                com.swingbuilder.model.TableData.Merge m = t.mergeAt(r, c);
+                int cellW = cw[c];
+                int cellH = rowH;
+
+                if (m != null) {
+                    // 只有锚点绘制，跨度按合并区域累计
+                    if (m.row != r || m.col != c) {
+                        continue;
+                    }
+                    cellW = 0;
+                    for (int k = m.col; k <= m.endCol() && k < nCols; k++) {
+                        cellW += cw[k];
+                    }
+                    cellH = rowH * m.rowSpan;
+                    // 合并块底色稍作区分
+                    g2.setColor(new Color(250, 252, 255));
+                    g2.fillRect(cx, cy, cellW, cellH);
+                }
+
+                String v = t.get(r, c);
+                if (v != null && !v.isEmpty()) {
+                    g2.setColor(new Color(70, 78, 92));
+                    String one = v.replace('\n', ' ');
+                    int avail = cellW - 6;
+                    if (fm.stringWidth(one) > avail) {
+                        // 超出就截断加省略号，预览不必完整
+                        StringBuilder sb = new StringBuilder();
+                        for (char ch : one.toCharArray()) {
+                            if (fm.stringWidth(sb.toString() + ch + "…") > avail) {
+                                break;
+                            }
+                            sb.append(ch);
+                        }
+                        one = sb.length() > 0 ? sb + "…" : "";
+                    }
+                    if (!one.isEmpty()) {
+                        g2.drawString(one, cx + 3, cy + cellH / 2
+                                + fm.getAscent() / 2 - 1);
+                    }
+                }
+                cx += cellW;
+            }
+            cy += rowH;
+        }
+
+        // 表头文字
+        g2.setColor(new Color(90, 100, 118));
+        int hx = x;
+        for (int c = 0; c < nCols && hx < x + w; c++) {
+            String name = t.columns.get(c);
+            int avail = cw[c] - 6;
+            if (fm.stringWidth(name) > avail) {
+                StringBuilder sb = new StringBuilder();
+                for (char ch : name.toCharArray()) {
+                    if (fm.stringWidth(sb.toString() + ch + "…") > avail) {
+                        break;
+                    }
+                    sb.append(ch);
+                }
+                name = sb.length() > 0 ? sb + "…" : "";
+            }
+            g2.drawString(name, hx + 3, y + headH / 2 + fm.getAscent() / 2 - 1);
+            hx += cw[c];
+        }
+        g2.setFont(oldFont);
+
+        // 格线（跳过合并区域内部）
+        g2.setColor(new Color(205, 214, 226));
+        int yy = y + headH;
+        for (int r = 0; r <= nRows && yy <= y + h; r++) {
+            g2.drawLine(x, yy, x + w, yy);
+            if (r < nRows) {
+                yy += rowH;
+            }
+        }
+        int xx = x;
+        for (int c = 0; c <= nCols && xx <= x + w; c++) {
+            g2.drawLine(xx, y, xx, y + h);
+            if (c < nCols) {
+                xx += cw[c];
+            }
+        }
+    }
+
     private String guessBorderRegion(Rectangle pr, Point p) {
         int left = pr.x + pr.width / 4;
         int right = pr.x + pr.width * 3 / 4;
@@ -1354,17 +1487,22 @@ public class DesignerCanvas extends JPanel {
             case "JTable": {
                 g2.setColor(Color.WHITE);
                 g2.fillRect(x, y, w, h);
-                g2.setColor(new Color(205, 214, 226));
-                int rowH = 20;
-                for (int yy = y + rowH; yy < y + h; yy += rowH) {
-                    g2.drawLine(x, yy, x + w, yy);
+                if (node.hasTableData()) {
+                    paintTablePreview(g2, node, x, y, w, h);
+                } else {
+                    // 没有真实数据时画等距网格示意
+                    g2.setColor(new Color(205, 214, 226));
+                    int rowH = 20;
+                    for (int yy = y + rowH; yy < y + h; yy += rowH) {
+                        g2.drawLine(x, yy, x + w, yy);
+                    }
+                    int colW = Math.max(40, w / 3);
+                    for (int xx = x + colW; xx < x + w; xx += colW) {
+                        g2.drawLine(xx, y, xx, y + h);
+                    }
+                    g2.setColor(new Color(235, 239, 245));
+                    g2.fillRect(x, y, w, Math.min(rowH, h));
                 }
-                int colW = Math.max(40, w / 3);
-                for (int xx = x + colW; xx < x + w; xx += colW) {
-                    g2.drawLine(xx, y, xx, y + h);
-                }
-                g2.setColor(new Color(235, 239, 245));
-                g2.fillRect(x, y, w, Math.min(rowH, h));
                 g2.setColor(new Color(170, 182, 198));
                 g2.drawRect(x, y, w, h);
                 return;

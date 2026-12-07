@@ -261,6 +261,24 @@ class ContextActionsImpl implements ContextMenuBuilder.Actions {
     }
 
     @Override
+    public void editTable(WidgetNode node) {
+        if (node == null || !"JTable".equals(node.type)) {
+            return;
+        }
+        com.swingbuilder.model.TableData result =
+                TableEditorDialog.edit(canvas, node.table);
+        if (result == null) {
+            return;   // 用户取消
+        }
+        node.table = result;
+        // 顺带把列名同步到 items，保持两个视图一致
+        node.items.clear();
+        node.items.addAll(result.columns);
+        changed();
+        canvas.repaint();
+    }
+
+    @Override
     public void rename(WidgetNode node) {
         if (node == null || node == model().root) {
             return;

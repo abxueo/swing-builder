@@ -44,6 +44,10 @@ verify/.f3/
 verify/.fs/
 verify/fctmp/
 verify/.fc/
+verify/tdtmp/
+verify/tbtmp/
+verify/.td/
+verify/.tb/
 verify/.g/
 verify/.i/
 verify/as/

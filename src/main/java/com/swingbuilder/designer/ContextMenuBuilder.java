@@ -39,6 +39,9 @@ public class ContextMenuBuilder {
         /** 设置单选/复选按钮所属的按钮组 */
         void editGroup(WidgetNode node);
 
+        /** 编辑 JTable 的表格数据（行列、内容、合并、尺寸） */
+        void editTable(WidgetNode node);
+
         void moveToFront(WidgetNode node);
 
         void moveToBack(WidgetNode node);
@@ -121,10 +124,14 @@ public class ContextMenuBuilder {
                     () -> actions.editGroup(node)));
         }
 
-        // 下拉框/列表/表格等：设置条目内容
-        if (WidgetNode.supportsItems(node.type)) {
-            String label = "JTable".equals(node.type) ? "设置列名…" : "设置内容…";
-            menu.add(item(label, null, () -> actions.editItems(node)));
+        // 表格：走完整的表格编辑器（行列/内容/合并/尺寸）
+        if ("JTable".equals(node.type)) {
+            menu.add(item("编辑表格数据…", null,
+                    () -> actions.editTable(node)));
+        } else if (WidgetNode.supportsItems(node.type)) {
+            // 下拉框/列表：设置条目内容
+            menu.add(item("设置内容…", null,
+                    () -> actions.editItems(node)));
         }
 
         menu.addSeparator();

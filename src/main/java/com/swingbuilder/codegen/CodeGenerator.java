@@ -247,6 +247,7 @@ public class CodeGenerator {
 
     private void emitConstructor() {
         emitSafeFontHelpers();
+        emitTableSpanSupport();
         line("public " + model.className + "() {");
         indent++;
         line("initComponents();");
@@ -488,6 +489,9 @@ public class CodeGenerator {
         //      未配置时一行都不生成，保证老项目代码不变
         emitTextStyle(node, var);
 
+        // ---- 3.6) 表格：列宽 / 行高 / 合并
+        emitTableConfig(node, var);
+
         // ---- 4) 尺寸：仅 null 布局的父容器才写 setBounds
         if (!rootSelf) {
             if (mode == SizeMode.ABSOLUTE) {
@@ -579,6 +583,110 @@ public class CodeGenerator {
      * 返回 {@code FontUIResource} 而非普通 Font —— 这是 Swing 的字体约定，
      * 某些 Look and Feel 只认这个类型。
      */
+    /**
+     * 生成表格合并所需的支持方法。
+     * <p>
+     * 标准 JTable 不支持单元格合并，必须在 prepareRenderer 里
+     * 手工把渲染组件的尺寸放大到跨行跨列的范围，并让它覆盖住
+     * 被合并的邻居格子。这里生成一个静态方法，在 initComponents
+     * 里对每个带合并的表格调用一次。
+     */
+    private void emitTableSpanSupport() {
+        boolean need = false;
+        for (WidgetNode n : model.allNodes()) {
+            if (n.hasTableData() && !n.table.merges.isEmpty()) {
+                need = true;
+            }
+        }
+        if (!need) {
+            return;
+        }
+        line("/**");
+        line(" * 让 JTable 按 sheetLib 的合并信息显示跨行跨列单元格。");
+        line(" *");
+        line(" * JTable 原生不支持合并，这里是标准做法：在 prepareRenderer");
+        line(" * 里判断当前格是否落在某个合并区域内，若是则把渲染组件");
+        line(" * 的尺寸扩展到整个合并范围。");
+        line(" */");
+        line("private static void sbApplySpans(JTable table) {");
+        indent++;
+        line("Object prop = table.getClientProperty(\"sb.spans\");");
+        line("if (!(prop instanceof int[][])) {");
+        indent++;
+        line("return;");
+        indent--;
+        line("}");
+        line("final int[][] spans = (int[][]) prop;");
+        line("table.setDefaultRenderer(Object.class, new javax.swing.table.");
+        line("        DefaultTableCellRenderer() {");
+        indent++;
+        line("private static final long serialVersionUID = 1L;");
+        line("");
+        line("@Override");
+        line("public java.awt.Component getTableCellRendererComponent(");
+        line("        JTable t, Object value, boolean selected, boolean focus,");
+        line("        int row, int col) {");
+        indent++;
+        line("int[] hit = null;");
+        line("boolean inside = false;");
+        line("for (int[] s : spans) {");
+        indent++;
+        line("int r2 = s[0] + s[2] - 1;");
+        line("int c2 = s[1] + s[3] - 1;");
+        line("if (row >= s[0] && row <= r2 && col >= s[1] && col <= c2) {");
+        indent++;
+        line("inside = true;");
+        line("if (row == s[0] && col == s[1]) {");
+        indent++;
+        line("hit = s;");
+        indent--;
+        line("}");
+        line("break;");
+        indent--;
+        line("}");
+        indent--;
+        line("}");
+        line("if (inside && hit == null) {");
+        indent++;
+        line("// 被合并覆盖的格子：返回一个不可见的零尺寸组件");
+        line("javax.swing.JLabel blank = new javax.swing.JLabel();");
+        line("blank.setOpaque(true);");
+        line("blank.setBackground(t.getBackground());");
+        line("blank.setPreferredSize(new java.awt.Dimension(0, 0));");
+        line("return blank;");
+        indent--;
+        line("}");
+        line("javax.swing.JLabel c = (javax.swing.JLabel) super");
+        line("        .getTableCellRendererComponent(t, value, selected, focus,");
+        line("                row, col);");
+        line("if (hit != null) {");
+        indent++;
+        line("int w = 0, h = 0;");
+        line("for (int k = 0; k < hit[3]; k++) {");
+        indent++;
+        line("w += t.getColumnModel().getColumn(hit[1] + k).getWidth();");
+        indent--;
+        line("}");
+        line("for (int k = 0; k < hit[2]; k++) {");
+        indent++;
+        line("h += t.getRowHeight(hit[0] + k);");
+        indent--;
+        line("}");
+        line("c.setPreferredSize(new java.awt.Dimension(w, h));");
+        line("c.setBorder(javax.swing.BorderFactory.createMatteBorder(");
+        line("        0, 0, 1, 1, t.getGridColor()));");
+        indent--;
+        line("}");
+        line("return c;");
+        indent--;
+        line("}");
+        indent--;
+        line("});");
+        indent--;
+        line("}");
+        blank();
+    }
+
     private void emitSafeFontHelpers() {
         if (!needsSafeFont()) {
             return;
@@ -938,6 +1046,12 @@ public class CodeGenerator {
     // ------------------------------------------------------------------ 工具
 
     private String instantiation(WidgetNode n) {
+        // 表格有真实数据时优先按数据生成。
+        // 这个判断必须在 items 之外：表格数据不依赖 items，
+        // 放在里面会导致"配了表格数据却生成空 JTable"。
+        if ("JTable".equals(n.type) && n.hasTableData()) {
+            return tableInstantiation(n);
+        }
         // 有选项内容时直接构造出带条目的实例，比再补 addItem 更简洁
         if (n.items != null && !n.items.isEmpty()) {
             if ("JComboBox".equals(n.type)) {
@@ -947,8 +1061,8 @@ public class CodeGenerator {
                 return "new JList<>(new String[]{" + itemsArray(n) + "})";
             }
             if ("JTable".equals(n.type)) {
-                // 表格的选项作为列名，先给几行空数据占位，
-                // 否则表格会是 0 行 0 列，画布上什么都看不到
+                // 没有真实数据时退回旧行为：
+                // 把 items 当列名 + 3 行空数据占位
                 StringBuilder cols = new StringBuilder();
                 StringBuilder blank = new StringBuilder();
                 for (int i = 0; i < n.items.size(); i++) {
@@ -974,6 +1088,108 @@ public class CodeGenerator {
             default:
                 return "new " + n.type + "()";
         }
+    }
+
+    // ------------------------------------------------------------ 表格
+
+    /**
+     * 生成带真实数据的 JTable 构造。
+     * <p>
+     * 输出形如：
+     * <pre>
+     * new JTable(new Object[][]{{"a","b"},{"c","d"}}, new Object[]{"列1","列2"})
+     * </pre>
+     * 二维数组字面量比"先建 Model 再 setValueAt"更短，
+     * 且与用户手写表格的习惯一致。
+     */
+    private String tableInstantiation(WidgetNode n) {
+        StringBuilder rows = new StringBuilder();
+        for (int r = 0; r < n.table.rowCount(); r++) {
+            if (r > 0) {
+                rows.append(", ");
+            }
+            rows.append('{');
+            for (int c = 0; c < n.table.colCount(); c++) {
+                if (c > 0) {
+                    rows.append(", ");
+                }
+                rows.append('"').append(esc(n.table.get(r, c))).append('"');
+            }
+            rows.append('}');
+        }
+        StringBuilder cols = new StringBuilder();
+        for (int c = 0; c < n.table.colCount(); c++) {
+            if (c > 0) {
+                cols.append(", ");
+            }
+            cols.append('"').append(esc(n.table.columns.get(c))).append('"');
+        }
+        return "new JTable(new Object[][]{" + rows + "}, new Object[]{"
+                + cols + "})";
+    }
+
+    /**
+     * 生成表格的列宽、行高与合并代码。
+     * <p>
+     * 合并用 Swing 的 {@code setSpan}，但那个方法要求表格有
+     * UI 支持（默认 JTable 的 TableUI 不实现），所以这里改用
+     * {@code setRowHeight} + {@code getColumnModel().setColumnMargin(0)}
+     * 之外，还需要在 addNotify 之后调用。
+     * <p>
+     * 为了兼容性，合并改用 {@code JTable#getCellRect} 无法做到，
+     * 因此采用官方推荐的 {@code setSpan} —— 它在 {@code javax.swing.JTable}
+     * 上是 public 方法，只要 UI 实现了 {@code TableUI} 就可以工作。
+     * 这里直接调用，不做额外判断。
+     */
+    private void emitTableConfig(WidgetNode n, String var) {
+        if (!n.hasTableData()) {
+            return;
+        }
+        // 列宽：逐列 setPreferredWidth，并关掉自动拉伸，
+        // 否则 JTable 会按容器宽度重新分配，用户设的宽度失效
+        if (!n.table.colWidths.isEmpty()) {
+            line(var + ".setAutoResizeMode(JTable.AUTO_RESIZE_OFF);");
+        }
+        for (int c = 0; c < n.table.colWidths.size(); c++) {
+            line(var + ".getColumnModel().getColumn(" + c
+                    + ").setPreferredWidth(" + n.table.colWidths.get(c) + ");");
+        }
+        // 行高
+        line(var + ".setRowHeight(" + n.table.rowHeight + ");");
+
+        // 合并
+        //
+        // 注意：标准 JTable 没有 setSpan 方法（那是部分 TableUI 的私有能力），
+        // 所以这里不能直接调 setSpan。改成把合并区域写进一个 int[][] 数组，
+        // 并让表格的渲染器按它合并显示——见 emitSpanRenderer。
+        if (!n.table.merges.isEmpty()) {
+            StringBuilder spans = new StringBuilder();
+            for (com.swingbuilder.model.TableData.Merge m : n.table.merges) {
+                if (spans.length() > 0) {
+                    spans.append(", ");
+                }
+                spans.append('{').append(m.row).append(", ").append(m.col)
+                        .append(", ").append(m.rowSpan).append(", ")
+                        .append(m.colSpan).append('}');
+            }
+            line(var + ".putClientProperty(\"sb.spans\", new int[][]{"
+                    + spans + "});");
+        }
+        emitTableSupport(n, var);
+    }
+
+    /**
+     * 生成表格合并的支持代码：一个渲染器 + 一个滚动面板包装。
+     * <p>
+     * 标准 JTable 不提供单元格合并，要实现得靠
+     * {@code prepareRenderer} 里按跨度调整组件尺寸。这里生成一个
+     * 静态辅助方法，在 initComponents 之后对表格调用一次即可激活合并。
+     */
+    private void emitTableSupport(WidgetNode n, String var) {
+        if (!n.hasTableData() || n.table.merges.isEmpty()) {
+            return;
+        }
+        line("sbApplySpans(" + var + ");");
     }
 
     /** 把选项列表转成 Java 字符串数组字面量的内容部分 */
